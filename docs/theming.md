@@ -71,6 +71,11 @@
   yellow, because warm hues collide (rose-pine's orange *is* its yellow).
 - Text on an accent fill comes from `color::readable_on`, never `fg`, which
   drops light schemes to ~1.6:1.
+- Remote SSH sessions follow the client's `color_scheme` without touching the
+  remote host's active theme or DB: the `ssh` target writes `SetEnv
+  DESKTOPCTL_SCHEME`, the server accepts it alongside `COLORTERM`, and shell
+  init runs `desktopctl theme env` to materialize per-scheme files in cache and
+  sibling `desktopctl-<scheme>` app themes.
 
 ## Quirks
 

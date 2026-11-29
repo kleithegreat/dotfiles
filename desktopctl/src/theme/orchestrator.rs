@@ -195,19 +195,31 @@ fn apply_target(target: &Target, colors: &ColorScheme, state: &ThemeState) -> cr
 }
 
 fn write_output(target: &Target, colors: &ColorScheme, state: &ThemeState) -> crate::Result<()> {
+    let output = match target.assembly {
+        Assembly::Hooks => return Ok(()),
+        Assembly::Standalone { output, .. } | Assembly::Concat { output, .. } => output,
+    };
+    let Some(rendered) = render_output(target, colors, state)? else {
+        return Ok(());
+    };
+    atomic_write(&expand_user_path(output)?, rendered.as_bytes())
+}
+
+pub(crate) fn render_output(
+    target: &Target,
+    colors: &ColorScheme,
+    state: &ThemeState,
+) -> crate::Result<Option<String>> {
     let header = target
         .comment
         .map(|comment| format!("{}\n", header(colors, comment)))
         .unwrap_or_default();
 
     match target.assembly {
-        Assembly::Hooks => Ok(()),
-        Assembly::Standalone { output, generate } => {
+        Assembly::Hooks => Ok(None),
+        Assembly::Standalone { generate, .. } => {
             let content = generate(colors, state)?;
-            atomic_write(
-                &expand_user_path(output)?,
-                format!("{header}{content}").as_bytes(),
-            )
+            Ok(Some(format!("{header}{content}")))
         }
         Assembly::Concat {
             output,
@@ -215,7 +227,6 @@ fn write_output(target: &Target, colors: &ColorScheme, state: &ThemeState) -> cr
             generate,
         } => {
             let content = generate(colors, state)?;
-            let output_path = expand_user_path(output)?;
             let base_path = resolve_base_path(base)?;
             if !base_path.exists() {
                 return Err(io::Error::new(
@@ -229,7 +240,7 @@ fn write_output(target: &Target, colors: &ColorScheme, state: &ThemeState) -> cr
                 .into());
             }
 
-            let rendered = if output_path
+            let rendered = if Path::new(output)
                 .extension()
                 .is_some_and(|extension| extension == "json")
             {
@@ -238,7 +249,7 @@ fn write_output(target: &Target, colors: &ColorScheme, state: &ThemeState) -> cr
                 let base = fs::read_to_string(&base_path)?;
                 format!("{}\n{header}{content}", base.trim_end_matches('\n'))
             };
-            atomic_write(&output_path, rendered.as_bytes())
+            Ok(Some(rendered))
         }
     }
 }

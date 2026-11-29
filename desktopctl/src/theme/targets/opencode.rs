@@ -37,7 +37,7 @@ fn write_theme(path: &Path, colors: &ColorScheme) -> crate::Result<()> {
     atomic_write(path, render_theme(colors).as_bytes())
 }
 
-fn render_theme(colors: &ColorScheme) -> String {
+pub(crate) fn render_theme(colors: &ColorScheme) -> String {
     let diff_alpha = if colors.is_dark() { 0.18 } else { 0.10 };
     let diff_line_alpha = if colors.is_dark() { 0.24 } else { 0.14 };
 

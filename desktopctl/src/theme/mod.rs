@@ -1,4 +1,4 @@
-use crate::paths;
+use crate::{fs_util::atomic_write, paths};
 use serde_json::{Map, Value};
 use std::{
     fs, io,
@@ -74,6 +74,7 @@ fn run_cli(command: crate::ThemeCommand) -> CliResult<()> {
         crate::ThemeCommand::ListSchemes => cmd_list_schemes(),
         crate::ThemeCommand::ListWallpapers(args) => cmd_list_wallpapers(args),
         crate::ThemeCommand::ListPresets => cmd_list_presets(),
+        crate::ThemeCommand::Env(args) => cmd_env(&args.scheme),
         crate::ThemeCommand::Status(args) => cmd_status(args.json),
         crate::ThemeCommand::Export => cmd_export(),
     }
@@ -197,6 +198,105 @@ fn cmd_list_presets() -> CliResult<()> {
         println!("{preset}");
     }
     Ok(())
+}
+
+fn cmd_env(scheme: &str) -> CliResult<()> {
+    let output = map_user_err(render_theme_env(scheme))?;
+    print!("{output}");
+    Ok(())
+}
+
+fn validate_scheme_name(scheme: &str) -> crate::Result<()> {
+    if !scheme.is_empty()
+        && scheme
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Ok(());
+    }
+    Err(crate::invalid_input(format!(
+        "invalid scheme name '{scheme}': expected ASCII letters, digits, '-' or '_'"
+    ))
+    .into())
+}
+
+fn render_named_target(
+    name: &str,
+    colors: &schema::ColorScheme,
+    state: &schema::ThemeState,
+) -> crate::Result<String> {
+    let target = targets::get(name)
+        .ok_or_else(|| io::Error::other(format!("theme target '{name}' is not registered")))?;
+    orchestrator::render_output(target, colors, state)?
+        .ok_or_else(|| io::Error::other(format!("theme target '{name}' produced no output")).into())
+}
+
+fn path_str(path: &Path) -> crate::Result<&str> {
+    path.to_str()
+        .ok_or_else(|| crate::invalid_data(format!("non-UTF-8 path: {}", path.display())).into())
+}
+
+fn shell_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn render_theme_env(scheme: &str) -> crate::Result<String> {
+    validate_scheme_name(scheme)?;
+
+    let colors_dir = resolve::colors_dir()?;
+    let colors = resolve::load_colors(scheme, &colors_dir)?;
+    let state = schema::ThemeState::default_state()?;
+
+    let cache_dir = paths::xdg_cache_home()?
+        .join("desktopctl/schemes")
+        .join(scheme);
+    let slug = format!("desktopctl-{scheme}");
+    let theme_file = format!("{slug}.json");
+
+    let starship_path = cache_dir.join("starship.toml");
+    let bat_path = cache_dir.join("bat.conf");
+    let neovim_path = cache_dir.join("neovim.lua");
+    let claude_path = paths::home_dir()?.join(".claude/themes").join(&theme_file);
+    let opencode_path = paths::xdg_config_home()?
+        .join("opencode/themes")
+        .join(&theme_file);
+
+    let starship_content = render_named_target("starship", &colors, &state)?;
+    let bat_content = render_named_target("bat", &colors, &state)?;
+    let neovim_content = render_named_target("neovim", &colors, &state)?;
+    let claude_content = targets::claude_code::generate_named(&colors, &slug)?;
+    let opencode_content = targets::opencode::render_theme(&colors);
+
+    for (path, content) in [
+        (&starship_path, starship_content.as_str()),
+        (&bat_path, bat_content.as_str()),
+        (&neovim_path, neovim_content.as_str()),
+        (&claude_path, claude_content.as_str()),
+        (&opencode_path, opencode_content.as_str()),
+    ] {
+        atomic_write(path, content.as_bytes())?;
+    }
+
+    let highlight = format!("fg={}", targets::zsh::autosuggest_color(&colors));
+    let opencode_cfg = format!("{{\"theme\":{{\"name\":\"{slug}\"}}}}");
+    let claude_settings = format!("{{\"theme\":\"custom:{slug}\"}}");
+
+    Ok(format!(
+        concat!(
+            "export STARSHIP_CONFIG={}\n",
+            "export BAT_CONFIG_PATH={}\n",
+            "export DESKTOPCTL_NVIM_COLORS={}\n",
+            "export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE={}\n",
+            "export OPENCODE_CLI_CONFIG_CONTENT={}\n",
+            "claude() {{ command claude --settings {} \"$@\"; }}\n",
+        ),
+        shell_single_quote(path_str(&starship_path)?),
+        shell_single_quote(path_str(&bat_path)?),
+        shell_single_quote(path_str(&neovim_path)?),
+        shell_single_quote(&highlight),
+        shell_single_quote(&opencode_cfg),
+        shell_single_quote(&claude_settings),
+    ))
 }
 
 fn cmd_list_wallpapers(args: crate::ListWallpapersArgs) -> CliResult<()> {
@@ -772,5 +872,122 @@ mod tests {
                 .changed
         );
         assert!(manual_at().contains_key(DARK_HINT_MANUAL_AT_KEY));
+    }
+
+    #[test]
+    fn theme_env_rejects_invalid_and_unknown_schemes_without_writing() {
+        let _lock = env_lock();
+        let root = TempDir::new("desktopctl-theme-env-invalid").expect("temp dir");
+        let home = root.path().join("home");
+        let cache = root.path().join("cache");
+        let config = root.path().join("config");
+        let _home = ScopedEnvVar::set("HOME", home.as_os_str());
+        let _cache = ScopedEnvVar::set("XDG_CACHE_HOME", cache.as_os_str());
+        let _config = ScopedEnvVar::set("XDG_CONFIG_HOME", config.as_os_str());
+        let _paths = scoped_repo_paths();
+
+        for bad in ["", "../foo", "a/b", "cat'ppuccin", "nonexistent-scheme"] {
+            assert!(
+                render_theme_env(bad).is_err(),
+                "expected '{bad}' to be rejected"
+            );
+        }
+
+        assert!(!home.exists());
+        assert!(!cache.exists());
+        assert!(!config.exists());
+    }
+
+    #[test]
+    fn theme_env_materializes_per_scheme_files_without_touching_host_themes() -> crate::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+
+        let _lock = env_lock();
+        let root = TempDir::new("desktopctl-theme-env-valid")?;
+        let home = root.path().join("home'dir");
+        let cache = root.path().join("cache");
+        let config = root.path().join("config");
+        let _home = ScopedEnvVar::set("HOME", home.as_os_str());
+        let _cache = ScopedEnvVar::set("XDG_CACHE_HOME", cache.as_os_str());
+        let _config = ScopedEnvVar::set("XDG_CONFIG_HOME", config.as_os_str());
+        let _paths = scoped_repo_paths();
+
+        let host_claude_theme = home.join(".claude/themes/desktopctl.json");
+        let host_opencode_theme = config.join("opencode/themes/desktopctl.json");
+        atomic_write(&host_claude_theme, b"host-claude")?;
+        atomic_write(&host_opencode_theme, b"host-opencode")?;
+
+        let scheme = "catppuccin-macchiato";
+        let first = render_theme_env(scheme)?;
+
+        assert_eq!(fs::read(&host_claude_theme)?, b"host-claude");
+        assert_eq!(fs::read(&host_opencode_theme)?, b"host-opencode");
+
+        let scheme_cache = cache.join("desktopctl/schemes").join(scheme);
+        let starship_path = scheme_cache.join("starship.toml");
+        let bat_path = scheme_cache.join("bat.conf");
+        let neovim_path = scheme_cache.join("neovim.lua");
+        let claude_path = home.join(".claude/themes/desktopctl-catppuccin-macchiato.json");
+        let opencode_path = config.join("opencode/themes/desktopctl-catppuccin-macchiato.json");
+
+        let starship_text = fs::read_to_string(&starship_path)?;
+        assert!(starship_text.contains("palette = 'current'"));
+        assert!(starship_text.contains("[palettes.current]"));
+        assert!(fs::read_to_string(&bat_path)?.contains("Catppuccin Macchiato"));
+        assert!(fs::read_to_string(&neovim_path)?.contains("background = \"dark\""));
+
+        let claude_json: Value = serde_json::from_str(&fs::read_to_string(&claude_path)?)?;
+        assert_eq!(claude_json["name"], "desktopctl-catppuccin-macchiato");
+        assert_eq!(claude_json["base"], "dark");
+        assert_eq!(claude_json["overrides"]["userMessageBackground"], "#363a4f");
+
+        let opencode_json: Value = serde_json::from_str(&fs::read_to_string(&opencode_path)?)?;
+        assert_eq!(opencode_json["theme"]["background"], "#24273a");
+
+        let expected_lines = [
+            format!(
+                "export STARSHIP_CONFIG={}",
+                shell_single_quote(path_str(&starship_path)?)
+            ),
+            format!(
+                "export BAT_CONFIG_PATH={}",
+                shell_single_quote(path_str(&bat_path)?)
+            ),
+            format!(
+                "export DESKTOPCTL_NVIM_COLORS={}",
+                shell_single_quote(path_str(&neovim_path)?)
+            ),
+            "export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=".to_owned(),
+            "export OPENCODE_CLI_CONFIG_CONTENT='{\"theme\":{\"name\":\"desktopctl-catppuccin-macchiato\"}}'".to_owned(),
+            "claude() { command claude --settings '{\"theme\":\"custom:desktopctl-catppuccin-macchiato\"}' \"$@\"; }".to_owned(),
+        ];
+        let lines: Vec<&str> = first.lines().collect();
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[0], expected_lines[0]);
+        assert_eq!(lines[1], expected_lines[1]);
+        assert_eq!(lines[2], expected_lines[2]);
+        assert!(lines[3].starts_with(&expected_lines[3]));
+        assert_eq!(lines[4], expected_lines[4]);
+        assert_eq!(lines[5], expected_lines[5]);
+
+        let inodes_before = [
+            fs::metadata(&starship_path)?.ino(),
+            fs::metadata(&bat_path)?.ino(),
+            fs::metadata(&neovim_path)?.ino(),
+            fs::metadata(&claude_path)?.ino(),
+            fs::metadata(&opencode_path)?.ino(),
+        ];
+        let second = render_theme_env(scheme)?;
+        assert_eq!(first, second);
+        let inodes_after = [
+            fs::metadata(&starship_path)?.ino(),
+            fs::metadata(&bat_path)?.ino(),
+            fs::metadata(&neovim_path)?.ino(),
+            fs::metadata(&claude_path)?.ino(),
+            fs::metadata(&opencode_path)?.ino(),
+        ];
+        assert_eq!(inodes_before, inodes_after);
+
+        Ok(())
     }
 }

@@ -105,6 +105,8 @@ enum ThemeCommand {
     ListWallpapers(ListWallpapersArgs),
     /// List available presets.
     ListPresets,
+    /// Materialize per-scheme terminal files and print shell overrides.
+    Env(SchemeArg),
     /// Show the current theme state.
     Status(JsonOutputArgs),
     /// Print the current state in `styling/state.json` seed format.
@@ -136,6 +138,12 @@ struct TargetArgs {
     name: String,
     #[command(flatten)]
     wait: WaitDaemonArgs,
+}
+
+#[derive(Debug, Args)]
+struct SchemeArg {
+    /// Color scheme name (stem in styling/colors/).
+    scheme: String,
 }
 
 #[derive(Debug, Args)]

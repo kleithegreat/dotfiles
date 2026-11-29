@@ -1,6 +1,13 @@
 -- Role -> colour mapping over `desktopctl theme`'s palette, in step with the gtksourceview target.
-package.loaded["theme-colors"] = nil
-local ok, theme = pcall(require, "theme-colors")
+local ok, theme
+local override = vim.env.DESKTOPCTL_NVIM_COLORS
+if override and override ~= "" then
+  ok, theme = pcall(dofile, override)
+end
+if not ok or type(theme) ~= "table" or type(theme.colors) ~= "table" then
+  package.loaded["theme-colors"] = nil
+  ok, theme = pcall(require, "theme-colors")
+end
 if not ok or type(theme) ~= "table" or type(theme.colors) ~= "table" then
   return
 end

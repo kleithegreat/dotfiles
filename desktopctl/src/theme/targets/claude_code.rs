@@ -14,6 +14,10 @@ pub const TARGET: Target = Target::standalone(
 );
 
 pub fn generate(colors: &ColorScheme, _state: &ThemeState) -> crate::Result<String> {
+    generate_named(colors, "desktopctl")
+}
+
+pub(crate) fn generate_named(colors: &ColorScheme, name: &str) -> crate::Result<String> {
     let diff = |ink: &str, ratio: f64| blend(&colors.bg, ink, ratio);
     let overrides = [
         ("text", colors.fg.clone()),
@@ -57,7 +61,7 @@ pub fn generate(colors: &ColorScheme, _state: &ThemeState) -> crate::Result<Stri
 
     let base = colors.appearance.as_str();
     let mut root = Map::new();
-    root.insert("name".to_owned(), Value::String("desktopctl".to_owned()));
+    root.insert("name".to_owned(), Value::String(name.to_owned()));
     root.insert("base".to_owned(), Value::String(base.to_owned()));
     root.insert("overrides".to_owned(), Value::Object(overrides));
 

@@ -1,6 +1,6 @@
 mod alacritty;
 mod bat;
-mod claude_code;
+pub(crate) mod claude_code;
 mod cursor;
 mod ghostty;
 mod gtk;
@@ -10,11 +10,12 @@ mod hypr_appearance;
 mod hyprland;
 mod neovide;
 mod neovim;
-mod opencode;
+pub(crate) mod opencode;
 mod qt;
 mod quickshell;
 mod sddm;
 mod snappy_switcher;
+mod ssh;
 mod starship;
 mod t3code;
 mod tmux;
@@ -23,7 +24,7 @@ mod vscode;
 mod wallpaper;
 mod zathura;
 mod zed;
-mod zsh;
+pub(crate) mod zsh;
 
 use crate::theme::schema::{ColorScheme, ThemeState};
 
@@ -155,6 +156,7 @@ pub const TARGETS: &[Target] = &[
     quickshell::TARGET,
     sddm::TARGET,
     snappy_switcher::TARGET,
+    ssh::TARGET,
     starship::TARGET,
     t3code::TARGET,
     tmux::TARGET,

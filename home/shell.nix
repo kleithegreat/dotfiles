@@ -70,6 +70,9 @@ in
       zstyle ':completion:*:descriptions' format '%B%d%b'
 
       [[ -f "$ZDOTDIR/theme-colors" ]] && source "$ZDOTDIR/theme-colors"
+      if [[ -n "$SSH_CONNECTION" && -n "$DESKTOPCTL_SCHEME" ]]; then
+          eval "$(${lib.getExe pkgs.optimized.desktopctl} theme env "$DESKTOPCTL_SCHEME" 2>/dev/null)"
+      fi
       ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
 
       source ${pkgs.zsh-history-substring-search}/share/zsh-history-substring-search/zsh-history-substring-search.zsh

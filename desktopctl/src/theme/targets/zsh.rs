@@ -16,7 +16,7 @@ const MIN_HINT_CONTRAST: f64 = 3.0;
 
 /// The dimmest ramp step that still clears [`MIN_HINT_CONTRAST`]. The ramp
 /// dims monotonically on every scheme, so one walk serves light and dark alike.
-fn autosuggest_color(colors: &ColorScheme) -> &str {
+pub(crate) fn autosuggest_color(colors: &ColorScheme) -> &str {
     for candidate in [
         colors.fg_faint.as_str(),
         colors.fg4.as_str(),
