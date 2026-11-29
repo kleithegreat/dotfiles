@@ -1,11 +1,12 @@
---- a/kernel-open/nvidia/libspdm_ecc.c
-+++ b/kernel-open/nvidia/libspdm_ecc.c
-@@ -25,7 +25,7 @@
- 
+--- a/kernel-open/nvidia/libspdm_internal_crypt_lib.c
++++ b/kernel-open/nvidia/libspdm_internal_crypt_lib.c
+@@ -32,7 +32,8 @@
  #ifdef USE_LKCA
  #include <linux/module.h>
--MODULE_SOFTDEP("pre: ecdh_generic,ecdsa_generic");
-+MODULE_SOFTDEP("pre: ecdh_generic,ecdsa_generic post: nvidia-uvm");
+ MODULE_SOFTDEP("pre: ecdh_generic ecdsa_generic hmac x509_key_parser "
+-               "drbg jitterentropy_rng ghash_ce aesni_intel aes gcm ctr ghash");
++               "drbg jitterentropy_rng ghash_ce aesni_intel aes gcm ctr ghash "
++               "post: nvidia-uvm");
+ #endif
  
- #include <crypto/akcipher.h>
- #include <crypto/ecdh.h>
+ bool libspdm_check_crypto_backend(void)

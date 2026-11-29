@@ -36,7 +36,7 @@ typo kills login: boot the previous generation, or debug from a TTY with
 `udevadm info --attribute-walk --name=/dev/dri/cardN`.
 
 ### nixpkgs' `softdep nvidia post: nvidia-uvm` never fires for the open module
-The open `nvidia.ko` declares `MODULE_SOFTDEP("pre: ecdh_generic,ecdsa_generic")`,
+The open `nvidia.ko` declares its own `MODULE_SOFTDEP("pre: ...")` for LKCA crypto modules,
 depmod writes it to `modules.softdep`, and libkmod honours only the first
 softdep line per module, so no modprobe.d line can add to it (nixpkgs#334180;
 kmod's own test for this is expected-fail). nixpkgs works around it by
@@ -46,7 +46,7 @@ and filters the eager entry out of `modules-load.d/nixos.conf`; delete both
 once nixpkgs fixes this upstream. `modprobe --show-depends nvidia` must list
 `nvidia-uvm.ko`; CUDA failing with no `/dev/nvidia-uvm` means the patch was lost.
 
-The desktop patches `pre: gpu_unlock` into the same line, for the same
+The desktop patches `pre: gpu_unlock` into the same declaration, for the same
 reason: gpu_unlock must finish before nvidia binds the card, and listing it in
 `boot.kernelModules` races udev's coldplug. Lost ordering fails quietly: the
 card runs at half rate and the kernel log says `gpu_unlock: unlock failed (-16)`.
