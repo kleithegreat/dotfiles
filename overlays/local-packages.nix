@@ -22,6 +22,9 @@ final: prev: {
     '';
   };
   kernel-oom-notifier = final.callPackage ../pkgs/kernel-oom-notifier { };
+  kernelPackagesExtensions = prev.kernelPackagesExtensions ++ [
+    (kfinal: kprev: { gpu-unlock = kfinal.callPackage ../pkgs/gpu-unlock { }; })
+  ];
   laptop-panel-edid = final.callPackage ../pkgs/laptop-panel-edid { };
   linux-devmgmt = final.callPackage ../pkgs/linux-devmgmt { };
   kdePackages = prev.kdePackages.overrideScope (kfinal: kprev: {

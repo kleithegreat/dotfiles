@@ -24,6 +24,12 @@ Open issues and pending validations. Delete entries when resolved.
       (see `docs/nvidia.md`). Until a real cycle passes, keep
       `kernelSuspendNotifier = false`, the `/var/tmp` VRAM path, and the
       sleep-freeze workaround.
+- [ ] gpu-unlock on the desktop (`docs/nvidia.md`): after a reboot the
+      kernel log shows `gpu_unlock: unlocked` and a BF16 matmul roughly
+      doubles (~65 → ~113 TFLOPS on a 3080); after a suspend cycle it shows
+      `unlocked again after resume` and the rate holds. Resume runs through
+      the systemd nvidia-resume path, not the kernel notifier gpu-unlock's
+      ordering comment assumes.
 - [ ] Displays subsystem, multi-monitor half (needs an external display
       attached): plug and unplug one and confirm the wallpaper lands on it,
       the bar and every surface move to it, and workspaces 1-9 follow — then

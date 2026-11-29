@@ -31,6 +31,7 @@ let
     "symbola"
 
     # NVIDIA driver and tools — hardware.nvidia
+    "gpu-unlock-firmware"
     "nvidia-settings"
     "nvidia-x11"
 

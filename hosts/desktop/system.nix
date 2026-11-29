@@ -50,8 +50,21 @@ in
     powerManagement.enable = true;
     # Held until the resume validation in TODO.md passes.
     powerManagement.kernelSuspendNotifier = false;
+    # gpu_unlock must run before nvidia binds the card; see docs/nvidia.md.
+    package = config.boot.kernelPackages.nvidiaPackages.stable.overrideAttrs (old: {
+      passthru = old.passthru // {
+        open = old.passthru.open.overrideAttrs (open: {
+          patches = open.patches ++ [ ../../patches/nvidia/open-softdep-pre-gpu-unlock.patch ];
+        });
+      };
+    });
   };
   services.xserver.videoDrivers = [ "nvidia" ];
+
+  # ── Tensor unlock ─────────────────────────────────────────────
+  boot.extraModulePackages = [ config.boot.kernelPackages.gpu-unlock ];
+  hardware.firmware = [ config.boot.kernelPackages.gpu-unlock.firmware ];
+  boot.kernelParams = [ "gpu_unlock.targets=all" ];
 
   # Freezing user sessions on suspend black-screens resume (nixpkgs #371058).
   systemd.services.systemd-suspend.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS = "false";

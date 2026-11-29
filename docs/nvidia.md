@@ -13,6 +13,11 @@
   non-sm_86 GPU means growing the pin or moving it into hosts.
 - Desktop suspend workarounds stay until a real resume cycle passes
   (`TODO.md`).
+- The desktop runs gpu-unlock to lift GeForce's half-rate FP16/BF16/TF32
+  tensor cap. Not the laptop: finegrained power management powers the dGPU
+  off at idle, which silently drops the unlock. gpu-unlock's NVIDIA 610
+  pin only feeds its own firmware extraction and is independent of the
+  driver that runs; never bump one to match the other.
 
 ## Quirks
 
@@ -40,6 +45,12 @@ while the GSP booted. The laptop instead patches the post dep into the module
 and filters the eager entry out of `modules-load.d/nixos.conf`; delete both
 once nixpkgs fixes this upstream. `modprobe --show-depends nvidia` must list
 `nvidia-uvm.ko`; CUDA failing with no `/dev/nvidia-uvm` means the patch was lost.
+
+The desktop patches `pre: gpu_unlock` into the same line, for the same
+reason: gpu_unlock must finish before nvidia binds the card, and listing it in
+`boot.kernelModules` races udev's coldplug. Lost ordering fails quietly: the
+card runs at half rate and the kernel log says `gpu_unlock: unlock failed (-16)`.
+`modprobe --show-depends nvidia` must list `gpu_unlock.ko` before `nvidia.ko`.
 
 ### The Mesa-only EGL policy does not cover Vulkan
 The Vulkan loader still opens NVIDIA's ICD, so GTK4 woke the suspended dGPU
