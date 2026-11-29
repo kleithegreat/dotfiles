@@ -10,7 +10,10 @@
       "name": "Rosé Pine Dawn",
       "extension_id": "mvllow.rose-pine"
     },
-    "zed": "Rosé Pine Dawn"
+    "zed": {
+      "name": "Rosé Pine Dawn",
+      "extension_id": "rose-pine-theme"
+    }
   },
   "colors": {
     "bg":           "#faf4ed",

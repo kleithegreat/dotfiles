@@ -1,24 +1,61 @@
 {
+  "auto_install_extensions": {
+    "csv": true,
+    "dockerfile": true,
+    "git-firefly": true,
+    "haskell": true,
+    "jinja2": true,
+    "lua": true,
+    "make": true,
+    "nix": true,
+    "ocaml": true,
+    "prisma": true,
+    "qml": true,
+    "sql": true,
+    "svelte": true,
+    "terraform": true,
+    "toml": true
+  },
   "autosave": {
     "after_delay": {
       "milliseconds": 1000
     }
   },
   "base_keymap": "VSCode",
-  "confirm_quit": false,
   "edit_predictions": {
     "provider": "none"
   },
   "format_on_save": "on",
-  "git": {
-    "git_gutter": "tracked_files"
+  "inlay_hints": {
+    "enabled": true
   },
-  "load_direnv": "direct",
+  "languages": {
+    "Nix": {
+      "language_servers": ["nixd", "!nil", "..."]
+    }
+  },
+  "lsp": {
+    "qmljs": {
+      "binary": {
+        "arguments": ["-I", "/etc/profiles/per-user/kevin/lib/qt-6/qml"]
+      }
+    }
+  },
   "project_panel": {
     "dock": "right"
+  },
+  "sticky_scroll": {
+    "enabled": true
+  },
+  "tabs": {
+    "file_icons": true,
+    "git_status": true
   },
   "telemetry": {
     "diagnostics": false,
     "metrics": false
+  },
+  "title_bar": {
+    "show_onboarding_banner": false
   }
 }

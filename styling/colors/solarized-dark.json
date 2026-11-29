@@ -11,7 +11,10 @@
       "name": "Solarized Dark+",
       "extension_id": "ryanolsonx.solarized"
     },
-    "zed": "Solarized Dark"
+    "zed": {
+      "name": "Solarized Dark",
+      "extension_id": "solarized"
+    }
   },
   "colors": {
     "bg":           "#002b36",

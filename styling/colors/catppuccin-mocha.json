@@ -12,7 +12,10 @@
       "extension_id": "catppuccin.catppuccin-vsc",
       "icon_theme": "catppuccin-mocha"
     },
-    "zed": "Catppuccin Mocha"
+    "zed": {
+      "name": "Catppuccin Mocha",
+      "extension_id": "catppuccin"
+    }
   },
   "colors": {
     "bg":           "#1e1e2e",

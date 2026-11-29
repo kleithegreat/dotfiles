@@ -145,10 +145,14 @@ bat names are exact bundled names (`base16` otherwise); `ktexteditor` names
 were checked against `ksyntaxhighlighter6 --list-themes`. Re-check the bundled
 lists on bumps before calling a fallback a bug.
 
-### VS Code and Zed need exact labels and installed extensions
-VS Code reuses its cached theme only when the label matches
-`workbench.colorTheme`; a mismatch or disabled extension silently falls back.
-Zed's theme extensions are installed once by hand (`nord-light` → `One Light`).
+### VS Code-family editors and Zed need exact labels and installed extensions
+VS Code and Antigravity reuse their cached theme only when the label matches
+`workbench.colorTheme`; a mismatch or a disabled extension silently falls
+back. Their theme extensions are installed by hand (Antigravity from Open
+VSX). Zed names a missing theme only in `~/.local/share/zed/logs/Zed.log`
+(`theme not found`), and reads `auto_install_extensions` only at startup: the
+first switch to a scheme whose extension it lacks shows its default theme
+until Zed restarts.
 The terminal needs the `... Nerd Font Mono` family first or glyphs are boxes.
 
 ### Vicinae needs both appearance slots and a full restart

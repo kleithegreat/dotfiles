@@ -18,9 +18,7 @@ pub const TARGET: Target = Target::concat(
     "bases/vscode.json",
     generate,
 )
-.persist(persist);
-
-const STATE_DB: &str = "~/.config/Code/User/globalStorage/state.vscdb";
+.persist(|colors, _| enable_theme_extension(colors, "~/.config/Code/User"));
 
 fn css_font_family(name: &str) -> String {
     format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'"))
@@ -73,12 +71,14 @@ pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<Strin
     Ok(serde_json::to_string_pretty(&root)?)
 }
 
-pub fn persist(colors: &ColorScheme, _state: &ThemeState) -> crate::Result<()> {
+/// Re-enables the scheme's theme extension in a VS Code-family editor whose
+/// user data lives in `user_dir`.
+pub fn enable_theme_extension(colors: &ColorScheme, user_dir: &str) -> crate::Result<()> {
     let Some(extension_id) = colors.vscode_extension_id() else {
         return Ok(());
     };
 
-    let db_path = expand_user_path(STATE_DB)?;
+    let db_path = expand_user_path(&format!("{user_dir}/globalStorage/state.vscdb"))?;
     if !db_path.is_file() {
         return Ok(());
     }
@@ -125,7 +125,7 @@ pub fn persist(colors: &ColorScheme, _state: &ThemeState) -> crate::Result<()> {
             "extensionsIdentifiers/disabled"
         ],
     )?;
-    eprintln!("  vscode: enabled extension {extension_id}");
+    eprintln!("  {user_dir}: enabled extension {extension_id}");
     Ok(())
 }
 

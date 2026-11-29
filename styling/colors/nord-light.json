@@ -10,7 +10,10 @@
       "name": "Nord Light",
       "extension_id": "huytd.nord-light"
     },
-    "zed": "One Light"
+    "zed": {
+      "name": "Nord Light",
+      "extension_id": "nord"
+    }
   },
   "colors": {
     "bg":           "#eceff4",

@@ -25,6 +25,7 @@ in
     ./packages.nix
     ./qt.nix
     ./xdg.nix
+    ./zed.nix
   ];
 
   xdg = {

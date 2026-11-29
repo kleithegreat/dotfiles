@@ -12,7 +12,10 @@
       "extension_id": "catppuccin.catppuccin-vsc",
       "icon_theme": "catppuccin-macchiato"
     },
-    "zed": "Catppuccin Macchiato"
+    "zed": {
+      "name": "Catppuccin Macchiato",
+      "extension_id": "catppuccin"
+    }
   },
   "colors": {
     "bg":           "#24273a",

@@ -1,6 +1,6 @@
 use super::Target;
 use crate::theme::schema::{ColorScheme, ThemeState};
-use serde_json::{Map, Value};
+use serde_json::json;
 
 pub const TARGET: Target = Target::concat(
     "zed",
@@ -18,23 +18,37 @@ pub const TARGET: Target = Target::concat(
 );
 
 pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<String> {
-    let buffer_font_size = state.mono_font_size_for(TARGET.name)?;
-
-    let mut root = Map::new();
-    root.insert(
-        "theme".to_owned(),
-        Value::String(colors.app_themes.zed.clone()),
-    );
-    root.insert(
-        "buffer_font_family".to_owned(),
-        Value::String(state.mono_font.clone()),
-    );
-    root.insert("buffer_font_size".to_owned(), Value::from(buffer_font_size));
-    root.insert(
-        "ui_font_family".to_owned(),
-        Value::String(state.system_font.clone()),
-    );
-    root.insert("ui_font_size".to_owned(), Value::from(state.font_size));
+    let theme = &colors.app_themes.zed;
+    let mut root = json!({
+        "theme": theme.name,
+        "buffer_font_family": state.mono_font,
+        "buffer_font_size": state.mono_font_size_for(TARGET.name)?,
+        "ui_font_family": state.system_font,
+        "ui_font_size": state.font_size,
+    });
+    if let Some(extension_id) = &theme.extension_id {
+        root["auto_install_extensions"] = json!({ extension_id: true });
+    }
 
     Ok(serde_json::to_string_pretty(&root)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::generate;
+    use crate::theme::targets::testsupport::{dummy_state, load_repo_colors};
+
+    fn settings(scheme_name: &str) -> serde_json::Value {
+        let text = generate(&load_repo_colors(scheme_name), &dummy_state()).expect("zed settings");
+        serde_json::from_str(&text).expect("generated settings are JSON")
+    }
+
+    #[test]
+    fn an_extension_theme_installs_its_extension_and_a_bundled_one_installs_nothing() {
+        let nord = settings("nord");
+        assert_eq!(nord["theme"], "Nord Dark");
+        assert_eq!(nord["auto_install_extensions"]["nord"], true);
+
+        assert!(settings("gruvbox-dark").get("auto_install_extensions").is_none());
+    }
 }

@@ -11,7 +11,10 @@
       "name": "Solarized Light+",
       "extension_id": "ryanolsonx.solarized"
     },
-    "zed": "Solarized Light"
+    "zed": {
+      "name": "Solarized Light",
+      "extension_id": "solarized"
+    }
   },
   "colors": {
     "bg":           "#fdf6e3",

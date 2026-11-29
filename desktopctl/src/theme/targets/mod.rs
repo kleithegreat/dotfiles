@@ -1,4 +1,5 @@
 mod alacritty;
+mod antigravity_ide;
 mod bat;
 pub(crate) mod claude_code;
 mod cursor;
@@ -140,6 +141,7 @@ pub fn get(name: &str) -> Option<&'static Target> {
 /// Alphabetical by name.
 pub const TARGETS: &[Target] = &[
     alacritty::TARGET,
+    antigravity_ide::TARGET,
     bat::TARGET,
     claude_code::TARGET,
     cursor::TARGET,
@@ -210,7 +212,7 @@ pub(crate) mod testsupport {
                     "name": "Gruvbox Dark Medium",
                     "extension_id": "jdinhlife.gruvbox"
                 },
-                "zed": "Gruvbox Dark"
+                "zed": { "name": "Gruvbox Dark" }
             },
             "colors": {
                 "bg": "#000000",

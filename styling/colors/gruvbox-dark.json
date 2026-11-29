@@ -12,7 +12,9 @@
       "extension_id": "jdinhlife.gruvbox",
       "icon_theme": "gruvbox-material-icon-theme"
     },
-    "zed": "Gruvbox Dark"
+    "zed": {
+      "name": "Gruvbox Dark"
+    }
   },
   "colors": {
     "bg":           "#282828",

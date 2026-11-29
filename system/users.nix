@@ -39,6 +39,7 @@
       Include %d/.config/ssh/theme.conf
   '';
 
-  # Remote dev servers (VS Code, Zed) push generic-linux binaries over SSH.
-  programs.nix-ld.enable = config.services.openssh.enable;
+  # Editors fetch generic-linux binaries: Zed's language servers, Antigravity's
+  # `agy` backend, and the remote servers VS Code and Zed push over SSH.
+  programs.nix-ld.enable = true;
 }

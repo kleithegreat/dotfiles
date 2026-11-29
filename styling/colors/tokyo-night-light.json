@@ -11,7 +11,10 @@
       "name": "Tokyo Night Light",
       "extension_id": "enkia.tokyo-night"
     },
-    "zed": "Tokyo Night Light"
+    "zed": {
+      "name": "Tokyo Night Light",
+      "extension_id": "tokyo-night"
+    }
   },
   "colors": {
     "bg":           "#e6e7ed",

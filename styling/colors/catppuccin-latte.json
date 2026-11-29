@@ -12,7 +12,10 @@
       "extension_id": "catppuccin.catppuccin-vsc",
       "icon_theme": "catppuccin-latte"
     },
-    "zed": "Catppuccin Latte"
+    "zed": {
+      "name": "Catppuccin Latte",
+      "extension_id": "catppuccin"
+    }
   },
   "colors": {
     "bg":           "#eff1f5",

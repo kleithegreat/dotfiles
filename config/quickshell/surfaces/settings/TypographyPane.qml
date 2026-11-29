@@ -158,7 +158,7 @@ Ui.Scroll {
                 model: [
                     { key: "alacritty_mono_font_size_offset", label: "Alacritty" },
                     { key: "ghostty_mono_font_size_offset", label: "Ghostty" },
-                    { key: "vscode_mono_font_size_offset", label: "VS Code" },
+                    { key: "vscode_mono_font_size_offset", label: "VS Code, Antigravity" },
                     { key: "zed_mono_font_size_offset", label: "Zed" },
                     { key: "neovide_mono_font_size_offset", label: "Neovide" },
                     { key: "gtk_mono_font_size_offset", label: "GTK" },

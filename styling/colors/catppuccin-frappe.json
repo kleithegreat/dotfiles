@@ -12,7 +12,10 @@
       "extension_id": "catppuccin.catppuccin-vsc",
       "icon_theme": "catppuccin-frappe"
     },
-    "zed": "Catppuccin Frappé"
+    "zed": {
+      "name": "Catppuccin Frappé",
+      "extension_id": "catppuccin"
+    }
   },
   "colors": {
     "bg":           "#303446",

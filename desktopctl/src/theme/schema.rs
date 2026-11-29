@@ -177,7 +177,15 @@ pub struct ColorSchemeAppThemes {
     pub snappy_switcher: String,
     pub vicinae: String,
     pub vscode: VscodeThemeNames,
-    pub zed: String,
+    pub zed: ZedThemeNames,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ZedThemeNames {
+    pub name: String,
+    /// Absent only for themes Zed bundles (One, Gruvbox).
+    #[serde(default)]
+    pub extension_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
