@@ -197,3 +197,12 @@ until that id is chosen in Settings or with `t3 theme set desktopctl`. A file
 the server rejects is dropped with only a log warning in
 `~/.t3/userdata/logs`, so validate output with `t3 theme set <file>
 --base-dir <scratch>` rather than trusting a silent app.
+
+### Tailscale SSH intercepts port 22 before OpenSSH's `AcceptEnv`
+Reading `system/users.nix` shows `services.openssh.settings.AcceptEnv` allowing
+`COLORTERM` and `DESKTOPCTL_SCHEME`, which looks sufficient until a target has
+Tailscale SSH (`RunSSH`) enabled: `tailscaled` handles port 22 on the Tailscale
+IP itself, bypasses `sshd`, and drops every client-sent env var not listed under
+`acceptEnv` in the tailnet ACL. `hosts/desktop/system.nix` therefore pins
+`--ssh=false` in `services.tailscale.extraSetFlags` (keeping MagicDNS) and
+authorizes the laptop key for OpenSSH instead.
