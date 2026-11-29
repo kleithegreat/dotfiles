@@ -2,10 +2,10 @@
 
 let
   pname = "lmstudio";
-  version = "0.4.28-2";
+  version = "0.4.29-2";
   src = fetchurl {
     url = "https://installers.lmstudio.ai/linux/x64/${version}/LM-Studio-${version}-x64.AppImage";
-    hash = "sha256-o+bPgjNpe+CorWhxGXtCQkKvPFo0ZnGu7VmVntfuvxE=";
+    hash = "sha256-VchBNZWJ5Y115eGiELkAYFPbTFzvinIZNLJOzGdPX+I=";
   };
   appimageContents = appimageTools.extract {
     inherit pname version src;

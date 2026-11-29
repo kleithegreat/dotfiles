@@ -24,11 +24,9 @@
 ## Quirks
 
 ### The XPS's AirDrop needs a reachable IPv4 gateway
-Concurrent mode needs an active Wi-Fi connection, and Owly ends the session
-if the station changes channel or its gateway stops answering pings. The
-temporary Owly pin is [PR #135](https://github.com/t4t5/owly/pull/135).
-Once upstream ships AX211 concurrent mode, point `inputs.owly` back to
-`github:t4t5/owly` and update the lock.
+Concurrent mode runs beside an active Wi-Fi connection (with none, Owly runs
+exclusive instead), and Owly ends the session if the station changes channel
+or its gateway stops answering pings.
 
 ### An empty receiver list for the first seconds is normal
 An iPhone's mDNS does not reach `awdl0`, so receivers are also found by

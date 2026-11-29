@@ -91,11 +91,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795534022,
-        "narHash": "sha256-xkRZ+PcPWaAyf9YrEBszYD5w2S6/Ac2tIfsufzd4dEQ=",
+        "lastModified": 1795827905,
+        "narHash": "sha256-Udjs2j0EkvK+qGXKHRIQwXWRgzNBIl4oXSUktuOzbmQ=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "b56bcd042b5e69ad188eca20d9bec1bfbf3dd453",
+        "rev": "5f5abf5eb8de62d954232f3797b5bf4505656b91",
         "type": "github"
       },
       "original": {
@@ -491,11 +491,11 @@
     },
     "nixpkgs-claude": {
       "locked": {
-        "lastModified": 1795572604,
-        "narHash": "sha256-Tvpyd2+m27LQhN6H98+aRwkFSJY8rJ/cAujjzigfIKA=",
+        "lastModified": 1795911899,
+        "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "f667b833072652296f60a5cbbac062159fb37a28",
+        "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
         "type": "github"
       },
       "original": {
@@ -507,11 +507,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1795234589,
-        "narHash": "sha256-f/VVvxf5RsQgWVhUtefoca5ktVg0DA2bnkMOcmSnozo=",
+        "lastModified": 1795761588,
+        "narHash": "sha256-lyvlcjA/bJySrgwKiEoIYFNkDJM6aOck6/9gGRm9He4=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
         "type": "github"
       },
       "original": {
@@ -528,17 +528,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1794943988,
-        "narHash": "sha256-VZIvoB6l01Bw+Jjpox3QVak3Wi6uNgEOqJncZpAn72A=",
-        "owner": "vale981",
+        "lastModified": 1795757845,
+        "narHash": "sha256-OkaQtI6BQUF+CnN4nN/oHcpn0P5SR2oCsKd5ln/K+Bg=",
+        "owner": "t4t5",
         "repo": "owly",
-        "rev": "83b7c2f6fc0b3c5ad83d72dc48e365e3eb699c62",
+        "rev": "5dc74d091be051188cca311830ab760388118698",
         "type": "github"
       },
       "original": {
-        "owner": "vale981",
+        "owner": "t4t5",
         "repo": "owly",
-        "rev": "83b7c2f6fc0b3c5ad83d72dc48e365e3eb699c62",
         "type": "github"
       }
     },

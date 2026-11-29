@@ -14,18 +14,18 @@
 
 rustPlatform.buildRustPackage {
   pname = "reims-vgpu";
-  version = "0-unstable-2026-10-29";
+  version = "0-unstable-2026-10-31";
 
   src = fetchFromGitHub {
     owner = "steelbrain";
     repo = "reims-vgpu";
-    rev = "1fe0acb68b287db36f1e6c7b9f45383940b8a76f";
-    hash = "sha256-g3U/IOTdZcxomBcCEexnnNn/FyD5XsigjTM1SWZdUtk=";
+    rev = "0e88fde0d93eb76b207815506ce5125aa679f276";
+    hash = "sha256-ERlTru8viPILeznFZPaKgoXucTeyqR8ckPy+EJZ4lOg=";
   };
 
   # Upstream's Cargo.lock omits its git sources (docs/macos-vm.md).
   cargoPatches = [ ./cargo-lock-git-sources.patch ];
-  cargoHash = "sha256-Ifcjh4JN/b3Z1+UFEZxc6AiYZF4I0sX5njeR2LgXrZI=";
+  cargoHash = "sha256-B0mscSyqoKjtE4TMeH9B5h6cN5AwEEHfpSuoF5+b7+8=";
 
   nativeBuildInputs = [
     cmake
