@@ -79,6 +79,9 @@ in
     trusted-users = [ "root" "@wheel" ];
     system-features = lib.mkIf pkgs.optimize.enabled (lib.mkAfter [ pkgs.optimize.hostFeature ]);
     auto-optimise-store = true;
+    # autolith's binary cache.
+    substituters = [ "https://symbolics.cachix.org" ];
+    trusted-public-keys = [ "symbolics.cachix.org-1:Wdgpxequ4fzP4FAckIf4MqMG9OpNxWz6CttNwiGf4AI=" ];
   };
   nix.gc = {
     automatic = true;

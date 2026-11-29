@@ -5,6 +5,7 @@
 
   home.packages = with pkgs; [
     opencode
+    autolith
     optimized.fd
     optimized.ripgrep
     optimized.desktopctl

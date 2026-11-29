@@ -42,6 +42,8 @@
       url = "github:t4t5/owly";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # No follows: symbolics.cachix.org builds against its own pins.
+    autolith.url = "github:lambda-symbolics/autolith";
     moneymachine = {
       url = "git+file:///home/kevin/repos/moneymachine";
     };
