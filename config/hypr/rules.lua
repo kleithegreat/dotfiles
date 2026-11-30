@@ -32,6 +32,14 @@ hl.window_rule({
     center = true,
 })
 
+-- GTK saves the chooser's size on close, so a size it once had tiled sticks; pin it.
+hl.window_rule({
+    match = { class = "^xdg-desktop-portal-gtk$" },
+    float = true,
+    size = "monitor_w*0.5 monitor_h*0.6",
+    center = true,
+})
+
 -- Incognito shares Helium's class; only a fresh window's title tells them apart.
 hl.window_rule({
     match = { class = "^helium$", title = "^New Incognito Tab - Helium$" },
