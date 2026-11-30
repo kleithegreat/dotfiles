@@ -28,14 +28,6 @@ fn css_font_family(name: &str) -> String {
     format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-fn editor_font_family(name: &str) -> String {
-    if name.contains("Nerd Font") {
-        name.to_owned()
-    } else {
-        format!("{}, 'Symbols Nerd Font Mono', monospace", css_font_family(name))
-    }
-}
-
 fn terminal_font_family(name: &str) -> String {
     if name.contains("Nerd Font") && !name.contains("Nerd Font Mono") {
         format!(
@@ -43,10 +35,8 @@ fn terminal_font_family(name: &str) -> String {
             css_font_family(&format!("{name} Mono")),
             css_font_family(name)
         )
-    } else if name.contains("Nerd Font") {
-        format!("{}, monospace", css_font_family(name))
     } else {
-        format!("{}, 'Symbols Nerd Font Mono', monospace", css_font_family(name))
+        format!("{}, monospace", css_font_family(name))
     }
 }
 
@@ -70,7 +60,7 @@ pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<Strin
     }
     root.insert(
         "editor.fontFamily".to_owned(),
-        Value::String(editor_font_family(&state.mono_font)),
+        Value::String(state.mono_font.clone()),
     );
     root.insert("editor.fontSize".to_owned(), font_size.clone());
     root.insert(
@@ -284,31 +274,29 @@ mod tests {
     }
 
     #[test]
-    fn vscode_terminal_prefers_mono_nerd_font_variant() {
-        let mut state = dummy_state();
-        state.mono_font = "JetBrainsMono Nerd Font".to_owned();
-        let output = generate(&dummy_colors(), &state).expect("vscode settings generate");
-        let parsed: Value = serde_json::from_str(&output).expect("valid JSON");
-        assert_eq!(parsed["editor.fontFamily"], "JetBrainsMono Nerd Font");
-        assert_eq!(
-            parsed["terminal.integrated.fontFamily"],
-            "'JetBrainsMono Nerd Font Mono', 'JetBrainsMono Nerd Font', monospace"
-        );
-    }
-
-    #[test]
-    fn vscode_non_nerd_font_gets_symbols_fallback_and_scaled_size() {
-        for family in ["TX-02", "Comic Code Ligatures", "CozetteVector"] {
+    fn vscode_terminal_prefers_mono_nerd_font_variant_and_scales_size() {
+        for family in [
+            "JetBrainsMono Nerd Font",
+            "TX02 Nerd Font",
+            "ComicCodeLigatures Nerd Font",
+            "CommitMono Nerd Font",
+            "CozetteVector Nerd Font",
+        ] {
             let mut state = dummy_state();
             state.mono_font = family.to_owned();
             state.mono_font_scale = Some(0.55 / 0.518);
             let output = generate(&dummy_colors(), &state).expect("vscode settings generate");
             let parsed: Value = serde_json::from_str(&output).expect("valid JSON");
-            let expected = format!("'{family}', 'Symbols Nerd Font Mono', monospace");
-            assert_eq!(parsed["editor.fontFamily"], expected);
-            assert_eq!(parsed["terminal.integrated.fontFamily"], expected);
+            assert_eq!(parsed["editor.fontFamily"], family);
+            assert_eq!(
+                parsed["terminal.integrated.fontFamily"],
+                format!("'{family} Mono', '{family}', monospace")
+            );
             assert_eq!(parsed["editor.fontSize"], serde_json::json!(14.9));
-            assert_eq!(parsed["terminal.integrated.fontSize"], serde_json::json!(14.9));
+            assert_eq!(
+                parsed["terminal.integrated.fontSize"],
+                serde_json::json!(14.9)
+            );
         }
     }
 }

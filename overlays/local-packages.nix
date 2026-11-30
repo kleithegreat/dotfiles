@@ -7,6 +7,7 @@ final: prev: {
   };
   comic-code = final.callPackage ../pkgs/comic-code { };
   comfyui = final.callPackage ../pkgs/comfyui { };
+  cozette-nerd-font = final.callPackage ../pkgs/cozette-nerd-font { };
   ctx = final.callPackage ../pkgs/ctx { };
   dd-cli = final.callPackage ../pkgs/dd-cli { };
   desktopctl = final.callPackage ../desktopctl {
