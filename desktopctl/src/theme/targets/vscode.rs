@@ -1,7 +1,10 @@
 use super::Target;
 use crate::{
     fs_util::expand_user_path,
-    theme::schema::{ColorScheme, ThemeState},
+    theme::{
+        font_metrics,
+        schema::{ColorScheme, ThemeState},
+    },
 };
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
@@ -25,6 +28,14 @@ fn css_font_family(name: &str) -> String {
     format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
+fn editor_font_family(name: &str) -> String {
+    if name.contains("Nerd Font") {
+        name.to_owned()
+    } else {
+        format!("{}, 'Symbols Nerd Font Mono', monospace", css_font_family(name))
+    }
+}
+
 fn terminal_font_family(name: &str) -> String {
     if name.contains("Nerd Font") && !name.contains("Nerd Font Mono") {
         format!(
@@ -32,13 +43,15 @@ fn terminal_font_family(name: &str) -> String {
             css_font_family(&format!("{name} Mono")),
             css_font_family(name)
         )
-    } else {
+    } else if name.contains("Nerd Font") {
         format!("{}, monospace", css_font_family(name))
+    } else {
+        format!("{}, 'Symbols Nerd Font Mono', monospace", css_font_family(name))
     }
 }
 
 pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<String> {
-    let font_size = state.mono_font_size_for(TARGET.name)?;
+    let font_size = font_metrics::json_font_size(state.mono_font_size_for(TARGET.name)?);
 
     let mut root = Map::new();
     root.insert(
@@ -57,17 +70,14 @@ pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<Strin
     }
     root.insert(
         "editor.fontFamily".to_owned(),
-        Value::String(state.mono_font.clone()),
+        Value::String(editor_font_family(&state.mono_font)),
     );
-    root.insert("editor.fontSize".to_owned(), Value::from(font_size));
+    root.insert("editor.fontSize".to_owned(), font_size.clone());
     root.insert(
         "terminal.integrated.fontFamily".to_owned(),
         Value::String(terminal_font_family(&state.mono_font)),
     );
-    root.insert(
-        "terminal.integrated.fontSize".to_owned(),
-        Value::from(font_size),
-    );
+    root.insert("terminal.integrated.fontSize".to_owned(), font_size);
 
     Ok(serde_json::to_string_pretty(&root)?)
 }
@@ -278,11 +288,27 @@ mod tests {
         let mut state = dummy_state();
         state.mono_font = "JetBrainsMono Nerd Font".to_owned();
         let output = generate(&dummy_colors(), &state).expect("vscode settings generate");
-        assert!(
-            output.contains(
-                "\"terminal.integrated.fontFamily\": \"'JetBrainsMono Nerd Font Mono', 'JetBrainsMono Nerd Font', monospace\""
-            ),
-            "{output}"
+        let parsed: Value = serde_json::from_str(&output).expect("valid JSON");
+        assert_eq!(parsed["editor.fontFamily"], "JetBrainsMono Nerd Font");
+        assert_eq!(
+            parsed["terminal.integrated.fontFamily"],
+            "'JetBrainsMono Nerd Font Mono', 'JetBrainsMono Nerd Font', monospace"
         );
+    }
+
+    #[test]
+    fn vscode_non_nerd_font_gets_symbols_fallback_and_scaled_size() {
+        for family in ["TX-02", "Comic Code Ligatures", "CozetteVector"] {
+            let mut state = dummy_state();
+            state.mono_font = family.to_owned();
+            state.mono_font_scale = Some(0.55 / 0.518);
+            let output = generate(&dummy_colors(), &state).expect("vscode settings generate");
+            let parsed: Value = serde_json::from_str(&output).expect("valid JSON");
+            let expected = format!("'{family}', 'Symbols Nerd Font Mono', monospace");
+            assert_eq!(parsed["editor.fontFamily"], expected);
+            assert_eq!(parsed["terminal.integrated.fontFamily"], expected);
+            assert_eq!(parsed["editor.fontSize"], serde_json::json!(14.9));
+            assert_eq!(parsed["terminal.integrated.fontSize"], serde_json::json!(14.9));
+        }
     }
 }

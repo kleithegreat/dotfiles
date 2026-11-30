@@ -4,6 +4,7 @@ use crate::{
     fs_util::{atomic_write, expand_user_path},
     theme::{
         color,
+        font_metrics,
         schema::{ColorScheme, ThemeState},
     },
 };
@@ -225,6 +226,7 @@ pub fn persist(colors: &ColorScheme, state: &ThemeState) -> crate::Result<()> {
     }
 
     let font = |family: &str, size: i64| dconf_string(&format!("{family} {size}"));
+    let mono_size = font_metrics::format_font_size(state.mono_font_size_for(TARGET.name)?);
     dconf_load(
         GNOME_INTERFACE_DCONF_DIR,
         &[
@@ -236,7 +238,7 @@ pub fn persist(colors: &ColorScheme, state: &ThemeState) -> crate::Result<()> {
             ),
             (
                 "monospace-font-name",
-                font(&state.mono_font, state.mono_font_size_for(TARGET.name)?),
+                dconf_string(&format!("{} {mono_size}", state.mono_font)),
             ),
             ("icon-theme", dconf_string(&state.icon_theme)),
         ],

@@ -6,6 +6,7 @@ use std::{
 };
 
 pub mod color;
+pub mod font_metrics;
 pub mod orchestrator;
 pub mod resolve;
 pub mod schema;

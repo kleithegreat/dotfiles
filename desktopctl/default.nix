@@ -1,4 +1,4 @@
-{ lib, craneLib, makeWrapper, pkg-config, sqlite, coreutils, geoclue2-with-demo-agent, owly }:
+{ lib, craneLib, makeWrapper, pkg-config, sqlite, coreutils, fontconfig, geoclue2-with-demo-agent, owly }:
 
 let
   # `.owly` is the flake's owly input, so flake.lock is owly's only pin.
@@ -31,7 +31,7 @@ craneLib.buildPackage (common // {
 
     wrapProgram "$out/bin/desktopctl" \
       --set-default DESKTOPCTL_DATA "$out/share/desktopctl/styling" \
-      --prefix PATH : ${lib.makeBinPath [ coreutils ]} \
+      --prefix PATH : ${lib.makeBinPath [ coreutils fontconfig ]} \
       --prefix PATH : ${geoclue2-with-demo-agent}/libexec/geoclue-2.0/demos
   '';
 

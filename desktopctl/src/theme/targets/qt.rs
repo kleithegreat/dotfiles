@@ -3,6 +3,7 @@ use crate::{
     fs_util::{atomic_write, expand_user_path},
     theme::{
         color,
+        font_metrics,
         schema::{ColorScheme, ThemeState},
     },
 };
@@ -129,8 +130,11 @@ fn rgb(hex_color: &str) -> String {
 
 /// `QFont::toString()`'s 16-field form. A field count Qt cannot parse makes
 /// `fromString` fail silently and the default font survive.
-fn qfont(family: &str, size: i64) -> String {
-    format!("{family},{size},-1,5,400,0,0,0,0,0,0,0,0,0,0,1")
+fn qfont(family: &str, size: f64) -> String {
+    format!(
+        "{family},{},-1,5,400,0,0,0,0,0,0,0,0,0,0,1",
+        font_metrics::format_font_size(size)
+    )
 }
 
 fn clear_managed_kde_sections(config: &mut IniFile) {
@@ -253,14 +257,14 @@ fn apply_kde_colors(config: &mut IniFile, colors: &ColorScheme) {
 
 fn apply_kde_fonts(config: &mut IniFile, state: &ThemeState) -> crate::Result<()> {
     let size = state.font_size_for(TARGET.name)?;
-    let ui = qfont(&state.system_font, size);
+    let ui = qfont(&state.system_font, size as f64);
     for key in ["font", "menuFont", "toolBarFont"] {
         config.set("General", key, &ui);
     }
     config.set(
         "General",
         "smallestReadableFont",
-        &qfont(&state.system_font, (size - 2).max(6)),
+        &qfont(&state.system_font, (size - 2).max(6) as f64),
     );
     config.set(
         "General",

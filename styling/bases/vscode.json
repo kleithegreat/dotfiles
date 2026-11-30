@@ -6,8 +6,6 @@
     "workbench.startupEditor": "none",
     "catppuccin.accentColor": "blue",
     "editor.accessibilitySupport": "off",
-    "editor.codeLensFontFamily": "JetBrainsMono Nerd Font",
-    "editor.inlayHints.fontFamily": "JetBrainsMono Nerd Font",
     "[python]": {
         "editor.formatOnType": true
     },
@@ -47,7 +45,6 @@
     "window.commandCenter": false,
     "workbench.layoutControl.enabled": false,
     "makefile.configureOnOpen": true,
-    "editor.experimentalInlineEdit.fontFamily": "JetBrainsMono Nerd Font",
     "editor.minimap.autohide": "mouseover",
     "editor.inlineSuggest.suppressSuggestions": true,
     "typescript.updateImportsOnFileMove.enabled": "always",

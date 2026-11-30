@@ -273,6 +273,7 @@ pub(crate) mod testsupport {
             hypr_blur_size: 8,
             hypr_blur_passes: 2,
             hypr_animations_enabled: true,
+            mono_font_scale: None,
             extra: Default::default(),
         }
     }

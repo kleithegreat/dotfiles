@@ -9,10 +9,11 @@ QtObject {
     // The value the backend wants differs from the name a person recognises.
     readonly property var monoFonts: [
         { label: "JetBrains Mono", value: "JetBrainsMono Nerd Font" },
-        { label: "Berkeley Mono", value: "Berkeley Mono" },
+        { label: "Berkeley Mono", value: "TX-02" },
+        { label: "Comic Code", value: "Comic Code Ligatures" },
         { label: "Commit Mono", value: "CommitMono" },
         { label: "Recursive Mono", value: "RecMonoLinear Nerd Font" },
-        { label: "Cozette", value: "Cozette" },
+        { label: "Cozette", value: "CozetteVector" },
         { label: "Fira Code", value: "FiraCode Nerd Font" },
         { label: "Iosevka", value: "Iosevka Nerd Font" }
     ]

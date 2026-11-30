@@ -76,6 +76,10 @@
   DESKTOPCTL_SCHEME`, the server accepts it alongside `COLORTERM`, and shell
   init runs `desktopctl theme env` to materialize per-scheme files in cache and
   sibling `desktopctl-<scheme>` app themes.
+- Every monospace family renders at the same apparent size without moving user
+  offsets: `desktopctl` scales `mono_font_size` (plus per-app offsets) by the
+  active face's x-height (`OS/2.sxHeight / head.unitsPerEm`) against JetBrains
+  Mono (`0.55`).
 
 ## Quirks
 
@@ -155,7 +159,14 @@ re-reads on restart. Zed names a missing theme only in `~/.local/share/zed/logs/
 (`theme not found`), and reads `auto_install_extensions` only at startup: the
 first switch to a scheme whose extension it lacks shows its default theme
 until Zed restarts.
-The terminal needs the `... Nerd Font Mono` family first or glyphs are boxes.
+The terminal needs the `... Nerd Font Mono` family first (or `'Symbols Nerd Font Mono'` after non-Nerd-Font faces, matching Zed's `buffer_font_fallbacks`) or glyphs are boxes.
+
+### Cozette's bitmap family snaps between two strikes and hides from Qt
+`pkgs.cozette`'s `Cozette` family ships only 13 px and 26 px bitmap strikes
+(so every point size collapses to two jumps around 15/16) and appears in
+`Qt.fontFamilies()` with foundry suffixes (`Cozette [PfEd]`). `Catalog.qml`
+selects `CozetteVector` instead, and `system/configuration.nix` maps bold
+weights of it to the separate `CozetteVectorBold` family.
 
 ### Vicinae needs both appearance slots and a full restart
 `vicinae theme set` exits 0 but persists to the store-owned `settings.json`,

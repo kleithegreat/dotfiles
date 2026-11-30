@@ -1,7 +1,10 @@
 use super::Target;
 use crate::{
     proc_util::signal_processes,
-    theme::schema::{ColorScheme, ThemeState},
+    theme::{
+        font_metrics,
+        schema::{ColorScheme, ThemeState},
+    },
 };
 
 pub const TARGET: Target = Target::standalone(
@@ -21,7 +24,10 @@ pub const TARGET: Target = Target::standalone(
 pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<String> {
     let mut lines = vec![
         format!("font-family = {}", state.mono_font),
-        format!("font-size = {}", state.mono_font_size_for(TARGET.name)?),
+        format!(
+            "font-size = {}",
+            font_metrics::format_font_size(state.mono_font_size_for(TARGET.name)?)
+        ),
         format!("background = {}", colors.bg),
         format!("foreground = {}", colors.fg),
         format!("selection-background = {}", colors.bg3),

@@ -27,8 +27,10 @@ let
     "steam-unwrapped"
 
     # Fonts — fonts.packages
+    "comic-code"
     "sf-pro"
     "symbola"
+    "tx-02"
 
     # NVIDIA driver and tools — hardware.nvidia
     "gpu-unlock-firmware"
@@ -136,8 +138,11 @@ in
     nerd-fonts.fira-code
     nerd-fonts.iosevka
     nerd-fonts.recursive-mono
+    nerd-fonts.symbols-only
     cozette
     commit-mono
+    comic-code
+    tx-02
     overpass
     inter
     geist-font
@@ -156,21 +161,60 @@ in
 
   fonts.fontconfig = {
     subpixel.rgba = "rgb";
-    localConf = ''
-  <?xml version='1.0'?>
-  <!DOCTYPE fontconfig SYSTEM 'urn:fontconfig:fonts.dtd'>
-  <fontconfig>
-    <!-- Otherwise generic "SF Pro" resolves to the soft variable catch-all face. -->
-    <match target="pattern">
-      <test name="family" qual="any">
-        <string>SF Pro</string>
-      </test>
-      <edit name="family" mode="prepend" binding="strong">
-        <string>SF Pro Text</string>
-      </edit>
-    </match>
-  </fontconfig>
-    '';
+    localConf =
+      let
+        inherit (lib.strings) concatMapStrings;
+        monoFallbacks = [
+          "TX-02"
+          "Comic Code"
+          "Comic Code Ligatures"
+          "CommitMono"
+          "CozetteVector"
+          "CozetteVectorBold"
+        ];
+        monoAlias = family: ''
+          <alias>
+            <family>${family}</family>
+            <accept>
+              <family>Symbols Nerd Font Mono</family>
+              <family>monospace</family>
+            </accept>
+          </alias>
+        '';
+      in
+      ''
+        <?xml version='1.0'?>
+        <!DOCTYPE fontconfig SYSTEM 'urn:fontconfig:fonts.dtd'>
+        <fontconfig>
+          <!-- Otherwise generic "SF Pro" resolves to the soft variable catch-all face. -->
+          <match target="pattern">
+            <test name="family" qual="any">
+              <string>SF Pro</string>
+            </test>
+            <edit name="family" mode="prepend" binding="strong">
+              <string>SF Pro Text</string>
+            </edit>
+          </match>
+          <!-- CozetteVector ships Bold as a separate family instead of a weight of CozetteVector. -->
+          <match target="pattern">
+            <test name="family" qual="any">
+              <string>CozetteVector</string>
+            </test>
+            <test name="weight" compare="more_eq">
+              <const>bold</const>
+            </test>
+            <edit name="family" mode="prepend" binding="strong">
+              <string>CozetteVectorBold</string>
+            </edit>
+          </match>
+        ${concatMapStrings monoAlias monoFallbacks}  <alias>
+            <family>monospace</family>
+            <accept>
+              <family>Symbols Nerd Font Mono</family>
+            </accept>
+          </alias>
+        </fontconfig>
+      '';
   };
 
   environment.sessionVariables.NIXOS_OZONE_WL = "1";

@@ -1,5 +1,8 @@
 use super::Target;
-use crate::theme::schema::{ColorScheme, ThemeState};
+use crate::theme::{
+    font_metrics,
+    schema::{ColorScheme, ThemeState},
+};
 
 pub const TARGET: Target = Target::standalone(
     "alacritty",
@@ -27,7 +30,7 @@ pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<Strin
             "foreground = \"{}\"\n",
         ),
         font_family,
-        state.mono_font_size_for(TARGET.name)?,
+        font_metrics::format_font_size(state.mono_font_size_for(TARGET.name)?),
         colors.bg,
         colors.fg,
     );

@@ -459,6 +459,8 @@ pub struct ThemeState {
     pub hypr_blur_size: i64,
     pub hypr_blur_passes: i64,
     pub hypr_animations_enabled: bool,
+    #[serde(skip)]
+    pub mono_font_scale: Option<f64>,
     #[serde(default, flatten)]
     pub extra: Map<String, Value>,
 }
@@ -542,8 +544,10 @@ impl ThemeState {
         Ok(offset)
     }
 
-    pub fn mono_font_size_for(&self, target_name: &str) -> crate::Result<i64> {
-        Ok(self.mono_font_size + self.mono_font_size_offset_for(target_name)?)
+    pub fn mono_font_size_for(&self, target_name: &str) -> crate::Result<f64> {
+        let base = self.mono_font_size + self.mono_font_size_offset_for(target_name)?;
+        let scale = self.mono_font_scale.unwrap_or(1.0);
+        Ok(crate::theme::font_metrics::scale_font_size(base, scale))
     }
 
     pub fn to_ordered_json_map(&self) -> Map<String, Value> {

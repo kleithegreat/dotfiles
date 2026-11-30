@@ -5,6 +5,7 @@ final: prev: {
   bambu-studio = final.callPackage ../pkgs/bambu-studio {
     upstreamBambuStudio = prev.bambu-studio;
   };
+  comic-code = final.callPackage ../pkgs/comic-code { };
   comfyui = final.callPackage ../pkgs/comfyui { };
   ctx = final.callPackage ../pkgs/ctx { };
   dd-cli = final.callPackage ../pkgs/dd-cli { };
@@ -55,6 +56,7 @@ final: prev: {
   sf-pro = final.callPackage ../pkgs/sf-pro { };
   snappy-switcher = final.callPackage ../pkgs/snappy-switcher { };
   tree-sitter-bend2 = final.callPackage ../pkgs/tree-sitter-bend2 { };
+  tx-02 = final.callPackage ../pkgs/tx-02 { };
   union-style = final.callPackage ../pkgs/union-style { };
   zsh-share-only = final.runCommand "zsh-share-only" { } /* bash */ ''
     mkdir --parents "$out/share"
