@@ -8,4 +8,4 @@ pub const TARGET: Target = Target::concat(
     "bases/vscode.json",
     vscode::generate,
 )
-.persist(|colors, _| vscode::enable_theme_extension(colors, "~/.config/Antigravity IDE/User"));
+.persist(|colors, _| vscode::enable_theme_extensions(colors, "~/.config/Antigravity IDE/User"));

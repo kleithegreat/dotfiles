@@ -10,7 +10,10 @@
     "vscode": {
       "name": "Catppuccin Frappé",
       "extension_id": "catppuccin.catppuccin-vsc",
-      "icon_theme": "catppuccin-frappe"
+      "icon_theme": {
+        "id": "catppuccin-frappe",
+        "extension_id": "catppuccin.catppuccin-vsc-icons"
+      }
     },
     "zed": {
       "name": "Catppuccin Frappé",

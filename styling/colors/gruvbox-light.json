@@ -10,7 +10,10 @@
     "vscode": {
       "name": "Gruvbox Light Medium",
       "extension_id": "jdinhlife.gruvbox",
-      "icon_theme": "gruvbox-material-icon-theme"
+      "icon_theme": {
+        "id": "gruvbox-material-icon-theme",
+        "extension_id": "jonathanharty.gruvbox-material-icon-theme"
+      }
     },
     "zed": {
       "name": "Gruvbox Light"

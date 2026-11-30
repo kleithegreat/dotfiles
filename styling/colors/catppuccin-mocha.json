@@ -10,7 +10,10 @@
     "vscode": {
       "name": "Catppuccin Mocha",
       "extension_id": "catppuccin.catppuccin-vsc",
-      "icon_theme": "catppuccin-mocha"
+      "icon_theme": {
+        "id": "catppuccin-mocha",
+        "extension_id": "catppuccin.catppuccin-vsc-icons"
+      }
     },
     "zed": {
       "name": "Catppuccin Mocha",

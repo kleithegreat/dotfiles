@@ -189,13 +189,19 @@ pub struct ZedThemeNames {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct VscodeIconTheme {
+    /// The icon theme's own id (`catppuccin-mocha`), not the extension id.
+    pub id: String,
+    pub extension_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct VscodeThemeNames {
     pub name: String,
     #[serde(default)]
     pub extension_id: Option<String>,
-    /// The icon theme's own id (`catppuccin-mocha`), not the extension id.
     #[serde(default)]
-    pub icon_theme: Option<String>,
+    pub icon_theme: Option<VscodeIconTheme>,
 }
 
 /// Blend fractions from `fg` toward `bg`; strictly increasing, so prominence falls monotonically.
@@ -349,17 +355,32 @@ impl ColorScheme {
     /// Neutral icon set used by every scheme that ships no matching one. It
     /// takes a folder color, so the fallback still tracks the active scheme.
     pub const FALLBACK_VSCODE_ICON_THEME: &'static str = "material-icon-theme";
+    pub const FALLBACK_VSCODE_ICON_EXTENSION_ID: &'static str = "pkief.material-icon-theme";
 
     pub fn vscode_icon_theme(&self) -> &str {
         self.app_themes
             .vscode
             .icon_theme
-            .as_deref()
-            .unwrap_or(Self::FALLBACK_VSCODE_ICON_THEME)
+            .as_ref()
+            .map_or(Self::FALLBACK_VSCODE_ICON_THEME, |icon| icon.id.as_str())
     }
 
-    pub fn vscode_extension_id(&self) -> Option<&str> {
-        self.app_themes.vscode.extension_id.as_deref()
+    pub fn vscode_extension_ids(&self) -> Vec<&str> {
+        let icon_extension = self
+            .app_themes
+            .vscode
+            .icon_theme
+            .as_ref()
+            .map_or(Self::FALLBACK_VSCODE_ICON_EXTENSION_ID, |icon| {
+                icon.extension_id.as_str()
+            });
+        self.app_themes
+            .vscode
+            .extension_id
+            .as_deref()
+            .into_iter()
+            .chain([icon_extension])
+            .collect()
     }
 }
 
