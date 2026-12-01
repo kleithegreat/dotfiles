@@ -17,8 +17,7 @@
   so the slider never waits a second to exist), so subscribers merge by device.
 - Versioned theming data resolves from `DESKTOPCTL_DATA`, the package's own
   store copy, so a `git checkout` cannot change what a session renders. The
-  fallback `<DESKTOPCTL_REPO>/styling` is the authoring path. `DESKTOPCTL_REPO`
-  otherwise survives only for the gitignored wallpapers.
+  fallback `~/repos/dotfiles/styling` is the authoring path.
 - The daemon is a `graphical-session.target` user service: supervised, ordered
   and journaled. Auxiliary subsystems fail alone; only the socket server
   exiting ends the process.

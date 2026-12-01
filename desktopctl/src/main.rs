@@ -127,7 +127,7 @@ struct ListWallpapersArgs {
     /// Print machine-readable JSON instead of human-readable text.
     #[arg(long)]
     json: bool,
-    /// Directory to scan for wallpaper files. Defaults to the current wallpaper directory.
+    /// Directory to scan for wallpaper files. Defaults to the wallpaper catalog.
     #[arg(long, value_name = "DIR")]
     directory: Option<String>,
 }

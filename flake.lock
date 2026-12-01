@@ -647,7 +647,8 @@
         "nixpkgs": "nixpkgs_3",
         "nixpkgs-claude": "nixpkgs-claude",
         "owly": "owly",
-        "spicetify-nix": "spicetify-nix"
+        "spicetify-nix": "spicetify-nix",
+        "wallpapers": "wallpapers"
       }
     },
     "spicetify-nix": {
@@ -699,6 +700,22 @@
         "owner": "nix-systems",
         "repo": "default",
         "type": "github"
+      }
+    },
+    "wallpapers": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796101929,
+        "narHash": "sha256-BeoSmCXzJFOfQUj97efc+VM4yqeJ6HBSzktxW4M74KQ=",
+        "ref": "refs/heads/main",
+        "rev": "76728bebc4b8eab7bf9a4875c13a290d3f44c76b",
+        "revCount": 1,
+        "type": "git",
+        "url": "file:///home/kevin/repos/wallpapers"
+      },
+      "original": {
+        "type": "git",
+        "url": "file:///home/kevin/repos/wallpapers"
       }
     },
     "xdph": {

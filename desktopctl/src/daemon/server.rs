@@ -707,8 +707,8 @@ mod tests {
     ) -> Vec<crate::test_support::ScopedEnvVar> {
         vec![
             crate::test_support::ScopedEnvVar::set(
-                "DESKTOPCTL_REPO",
-                crate::test_support::repo_root(),
+                "DESKTOPCTL_DATA",
+                crate::test_support::repo_root().join("styling"),
             ),
             crate::test_support::ScopedEnvVar::set("XDG_DATA_HOME", temp.path().join("data")),
             crate::test_support::ScopedEnvVar::set("XDG_CACHE_HOME", temp.path().join("cache")),

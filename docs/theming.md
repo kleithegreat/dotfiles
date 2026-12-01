@@ -14,6 +14,12 @@
   and the `ThemeState` keys it consumes; fanout derives from those keys, never
   from hand-kept lists. Only exception: `wallpaper` leaves `color_scheme`
   fanout when `filter_wallpaper` is false.
+- Wallpapers live in the private `wallpapers` repo (a `git+file` input of the
+  clone at `~/repos/wallpapers`), never here: they are ~200 MB, not ours to
+  publish, and every tracked file is re-copied into the store whenever the
+  flake source changes. Home Manager links the input at
+  `~/.local/share/wallpapers`, so a stored wallpaper path survives input
+  updates.
 - Presets are partial patches and runtime state, never in `styling/`. A
   mutation that changes `color_scheme` keeps `dark_hint` unless it sets it.
 - `dark_hint` is the browser's polarity and nothing else: a light Helium over

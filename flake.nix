@@ -47,6 +47,10 @@
     moneymachine = {
       url = "git+file:///home/kevin/repos/moneymachine";
     };
+    wallpapers = {
+      url = "git+file:///home/kevin/repos/wallpapers";
+      flake = false;
+    };
   };
 
   outputs =

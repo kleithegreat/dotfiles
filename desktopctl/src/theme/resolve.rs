@@ -403,14 +403,17 @@ fn json_repr(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{ScopedEnvVar, TempDir, env_lock, repo_root, scoped_repo_paths};
+    use crate::test_support::{ScopedEnvVar, TempDir, env_lock, repo_root, scoped_data_dir};
     use std::error::Error;
 
     type TestResult = std::result::Result<(), Box<dyn Error + Send + Sync>>;
 
     fn seed_state() -> ThemeState {
-        ThemeState::load_seed(&repo_root().join("styling"), &repo_root())
-            .expect("committed state seed loads")
+        ThemeState::load_seed(
+            &repo_root().join("styling"),
+            &repo_root().join("wallpapers"),
+        )
+        .expect("committed state seed loads")
     }
 
     fn write_state_rows_to_db(db_path: &Path, rows: &Map<String, Value>) -> crate::Result<()> {
@@ -445,7 +448,7 @@ mod tests {
     #[test]
     fn empty_theme_state_db_initializes_defaults() -> TestResult {
         let _lock = env_lock();
-        let _paths = scoped_repo_paths();
+        let _styling = scoped_data_dir();
         let dir = TempDir::new("state-defaults")?;
         let db_path = dir.path().join("state.db");
 
@@ -457,7 +460,7 @@ mod tests {
     #[test]
     fn state_round_trip_preserves_unknown_fields() -> TestResult {
         let _lock = env_lock();
-        let _paths = scoped_repo_paths();
+        let _styling = scoped_data_dir();
         let mut rows = seed_state().to_ordered_json_map();
         rows.insert(
             "future_key".to_owned(),
@@ -491,7 +494,7 @@ mod tests {
     #[test]
     fn partial_theme_state_db_backfills_missing_keys_and_persists_upgrade() -> TestResult {
         let _lock = env_lock();
-        let _paths = scoped_repo_paths();
+        let _styling = scoped_data_dir();
         let dir = TempDir::new("state-partial-db")?;
         let db_path = dir.path().join("state.db");
 

@@ -16,7 +16,7 @@ pub(crate) fn data_dir() -> io::Result<PathBuf> {
         return Ok(path);
     }
 
-    Ok(repo_root()?.join(Path::new("styling")))
+    Ok(home_dir()?.join(Path::new("repos/dotfiles/styling")))
 }
 
 /// Return a path rooted at the theming data directory.
@@ -24,22 +24,9 @@ pub(crate) fn data_path(relative: impl AsRef<Path>) -> io::Result<PathBuf> {
     Ok(data_dir()?.join(relative))
 }
 
-/// Return the repo root from the environment or the default dotfiles checkout.
-///
-/// Only wallpapers resolve through this: they are gitignored user assets that
-/// live in the checkout, not versioned data the closure can pin. Everything
-/// else goes through [`data_dir`].
-pub(crate) fn repo_root() -> io::Result<PathBuf> {
-    if let Some(path) = env_path("DESKTOPCTL_REPO") {
-        return Ok(path);
-    }
-
-    Ok(home_dir()?.join(Path::new("repos/dotfiles")))
-}
-
-/// Return a path rooted at the dotfiles checkout.
-pub(crate) fn repo_path(relative: impl AsRef<Path>) -> io::Result<PathBuf> {
-    Ok(repo_root()?.join(relative))
+/// Return the wallpaper catalog Home Manager links from the `wallpapers` input.
+pub(crate) fn wallpapers_dir() -> io::Result<PathBuf> {
+    Ok(xdg_data_home()?.join(Path::new("wallpapers")))
 }
 
 /// Return the user's home directory.

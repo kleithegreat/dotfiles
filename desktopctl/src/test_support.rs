@@ -19,16 +19,12 @@ pub(crate) fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Point theming data and wallpaper resolution at the checkout. Required by
-/// anything that reads the state seed or the scheme catalog: the build sandbox
-/// has no `~/repos/dotfiles` for the default to find. Hold the returned guards
-/// (and an [`env_lock`]) for the duration of the test.
-pub(crate) fn scoped_repo_paths() -> (ScopedEnvVar, ScopedEnvVar) {
-    let root = repo_root();
-    (
-        ScopedEnvVar::set("DESKTOPCTL_DATA", root.join("styling").as_os_str()),
-        ScopedEnvVar::set("DESKTOPCTL_REPO", root.as_os_str()),
-    )
+/// Point theming data at the checkout. Required by anything that reads the
+/// state seed or the scheme catalog: the build sandbox has no
+/// `~/repos/dotfiles` for the default to find. Hold the returned guard (and an
+/// [`env_lock`]) for the duration of the test.
+pub(crate) fn scoped_data_dir() -> ScopedEnvVar {
+    ScopedEnvVar::set("DESKTOPCTL_DATA", repo_root().join("styling").as_os_str())
 }
 
 pub(crate) fn env_lock() -> MutexGuard<'static, ()> {

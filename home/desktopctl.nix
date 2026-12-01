@@ -30,6 +30,9 @@
       allowed_origins = [ "chrome-extension://piklfcmpjcamnibeokbpnhmlanlpdmon/" ];
     };
 
+  # desktopctl's wallpaper catalog ([[theming]]).
+  xdg.dataFile.wallpapers.source = pkgs.wallpapers;
+
   home.packages = [ pkgs.nautilus-python ];
   # Nautilus reads one extension directory; the profile's holds its own and nautilus-python's.
   home.sessionVariables.NAUTILUS_4_EXTENSION_DIR = "${config.home.profileDirectory}/lib/nautilus/extensions-4";

@@ -22,7 +22,7 @@ craneLib.buildPackage (common // {
   '';
 
   postInstall = /* bash */ ''
-    # Theming data travels in the closure (docs/desktopctl.md); wallpapers resolve through DESKTOPCTL_REPO.
+    # Theming data travels in the closure (docs/desktopctl.md).
     mkdir --parents "$out/share/desktopctl/styling"
     # Writable: crane rewrites every installed file to drop toolchain references.
     cp --recursive --no-preserve=mode \

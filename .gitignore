@@ -19,10 +19,6 @@ id_*
 
 *.pyc
 
-# Wallpapers are local-only except the SDDM seed the flake embeds
-styling/wallpapers/*
-!styling/wallpapers/lmao.png
-
 # Rust
 **/target/
 

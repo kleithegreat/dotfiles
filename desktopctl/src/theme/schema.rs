@@ -135,7 +135,7 @@ pub fn font_field_names() -> impl Iterator<Item = &'static str> {
 /// The only source of defaults; there is no compiled fallback.
 pub const STATE_SEED_RELATIVE_PATH: &str = "state.json";
 
-pub const DEFAULT_WALLPAPER_RELATIVE_PATH: &str = "styling/wallpapers/lmao.png";
+pub const DEFAULT_WALLPAPER: &str = "lmao.png";
 
 /// Known fields in declaration order minus machine-local ones; `extra` keys are dropped.
 pub fn seed_json_map(state: &Map<String, Value>) -> Map<String, Value> {
@@ -467,11 +467,11 @@ pub struct ThemeState {
 
 impl ThemeState {
     pub fn default_state() -> crate::Result<Self> {
-        Self::load_seed(&paths::data_dir()?, &paths::repo_root()?)
+        Self::load_seed(&paths::data_dir()?, &paths::wallpapers_dir()?)
     }
 
     /// A missing, malformed or incomplete seed is fatal by design.
-    pub fn load_seed(data_dir: &Path, repo_root: &Path) -> crate::Result<Self> {
+    pub fn load_seed(data_dir: &Path, wallpapers_dir: &Path) -> crate::Result<Self> {
         let path = data_dir.join(STATE_SEED_RELATIVE_PATH);
         let text = fs::read_to_string(&path).map_err(|error| {
             io::Error::new(
@@ -489,12 +489,7 @@ impl ThemeState {
 
         seed.insert(
             "wallpaper".to_owned(),
-            Value::String(
-                repo_root
-                    .join(DEFAULT_WALLPAPER_RELATIVE_PATH)
-                    .display()
-                    .to_string(),
-            ),
+            Value::String(wallpapers_dir.join(DEFAULT_WALLPAPER).display().to_string()),
         );
 
         serde_json::from_value(Value::Object(seed)).map_err(|error| {
@@ -641,7 +636,8 @@ mod seed_tests {
     #[test]
     fn seed_loads_and_round_trips_through_export() {
         let root = repo_root();
-        let state = ThemeState::load_seed(&root.join("styling"), &root).expect("seed loads");
+        let state = ThemeState::load_seed(&root.join("styling"), &root.join("wallpapers"))
+            .expect("seed loads");
         assert_eq!(seed_json_map(&state.to_ordered_json_map()), seed_object());
     }
 }

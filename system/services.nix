@@ -18,7 +18,7 @@ in
   system.activationScripts.desktopctlSddmThemeBackground = {
     text = /* bash */ ''
       if [ ! -e "${sddmThemeBackgroundPath}" ]; then
-        install -D --mode=0644 ${../styling/wallpapers/lmao.png} "${sddmThemeBackgroundPath}"
+        install -D --mode=0644 ${pkgs.wallpapers}/lmao.png "${sddmThemeBackgroundPath}"
       fi
     '';
   };

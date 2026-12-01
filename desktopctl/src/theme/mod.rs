@@ -1,9 +1,6 @@
 use crate::{fs_util::atomic_write, paths};
 use serde_json::{Map, Value};
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::{fs, io, path::Path};
 
 pub mod color;
 pub mod font_metrics;
@@ -301,15 +298,9 @@ fn render_theme_env(scheme: &str) -> crate::Result<String> {
 }
 
 fn cmd_list_wallpapers(args: crate::ListWallpapersArgs) -> CliResult<()> {
-    let directory = if let Some(path) = args.directory.as_deref() {
-        map_user_err(crate::fs_util::expand_user_path(path))?
-    } else {
-        let state = map_user_err(resolve::load_state())?;
-        let current = PathBuf::from(state.wallpaper);
-        match current.parent() {
-            Some(parent) => parent.to_path_buf(),
-            None => map_user_err(paths::repo_path("styling/wallpapers"))?,
-        }
+    let directory = match args.directory.as_deref() {
+        Some(path) => map_user_err(crate::fs_util::expand_user_path(path))?,
+        None => map_user_err(paths::wallpapers_dir())?,
     };
 
     let items = map_user_err(wallpaper_browser::list_wallpapers(&directory))?;
@@ -795,7 +786,7 @@ impl CliFailure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{ScopedEnvVar, TempDir, env_lock, scoped_repo_paths};
+    use crate::test_support::{ScopedEnvVar, TempDir, env_lock, scoped_data_dir};
 
     #[test]
     fn bool_aliases_are_coerced() {
@@ -832,7 +823,7 @@ mod tests {
         let _lock = env_lock();
         let data_home = TempDir::new("desktopctl-theme-state").expect("temp dir");
         let _data = ScopedEnvVar::set("XDG_DATA_HOME", data_home.path().as_os_str());
-        let _paths = scoped_repo_paths();
+        let _styling = scoped_data_dir();
         let seed = resolve::load_state().expect("seed loads");
 
         for (dark_hint, scheme) in [(false, "catppuccin-mocha"), (true, "gruvbox-light")] {
@@ -855,7 +846,7 @@ mod tests {
         let _lock = env_lock();
         let data_home = TempDir::new("desktopctl-theme-state").expect("temp dir");
         let _data = ScopedEnvVar::set("XDG_DATA_HOME", data_home.path().as_os_str());
-        let _paths = scoped_repo_paths();
+        let _styling = scoped_data_dir();
 
         resolve::save_state_keys(&[("dark_hint", &Value::Bool(true))]).expect("seed dark_hint");
         let manual_at = || resolve::load_state().expect("state loads").extra;
@@ -885,7 +876,7 @@ mod tests {
         let _home = ScopedEnvVar::set("HOME", home.as_os_str());
         let _cache = ScopedEnvVar::set("XDG_CACHE_HOME", cache.as_os_str());
         let _config = ScopedEnvVar::set("XDG_CONFIG_HOME", config.as_os_str());
-        let _paths = scoped_repo_paths();
+        let _styling = scoped_data_dir();
 
         for bad in ["", "../foo", "a/b", "cat'ppuccin", "nonexistent-scheme"] {
             assert!(
@@ -911,7 +902,7 @@ mod tests {
         let _home = ScopedEnvVar::set("HOME", home.as_os_str());
         let _cache = ScopedEnvVar::set("XDG_CACHE_HOME", cache.as_os_str());
         let _config = ScopedEnvVar::set("XDG_CONFIG_HOME", config.as_os_str());
-        let _paths = scoped_repo_paths();
+        let _styling = scoped_data_dir();
 
         let host_claude_theme = home.join(".claude/themes/desktopctl.json");
         let host_opencode_theme = config.join("opencode/themes/desktopctl.json");
