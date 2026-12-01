@@ -4,7 +4,7 @@ import QtQuick
 QtObject {
     id: root
 
-    // "" · control · calendar · media · notifications · session · settings · menu
+    // "" · control · calendar · media · notifications · session · tray · menu · settings
     property string current: ""
     // The DBus menu handle a tray item asked us to show.
     property var menu: null

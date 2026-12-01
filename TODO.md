@@ -17,6 +17,13 @@ Open issues and pending validations. Delete entries when resolved.
       own volume writes for 400 ms); night-light commit-on-release; Wi-Fi join forms
       including enterprise; Display staged apply and its revert countdown;
       tray menus.
+- [ ] Quickshell drawers (`docs/quickshell.md`), what the nested rig could
+      not prove: a click outside any drawer still dismisses it (the rig had to
+      neuter `HyprlandFocusGrab`); opening over a fullscreen window shows the
+      bar and drawer, and closing drops them back under it with no flicker
+      from the Top/Overlay layer swap; a tray icon's menu morphs out of the
+      tray drawer; hovering the bar while nothing is open never blocks clicks
+      on windows just below it.
 - [ ] Laptop Bluetooth: turn the adapter on from the Control Center tile,
       pair something in Settings → Bluetooth, and confirm audio routes to it.
       The shell's native adapter path has never run against a real bluez.

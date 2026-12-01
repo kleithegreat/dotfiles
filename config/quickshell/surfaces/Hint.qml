@@ -64,20 +64,15 @@ PanelWindow {
         Behavior on x {
             enabled: Sys.Hint.showing
 
-            Ui.Anim {
+            Ui.Spring {
                 id: travelAnim
-                duration: Motion.quick
-                easing.bezierCurve: Motion.enter
             }
         }
 
         Behavior on width {
             enabled: Sys.Hint.showing
 
-            Ui.Anim {
-                duration: Motion.quick
-                easing.bezierCurve: Motion.enter
-            }
+            Ui.Spring {}
         }
 
         Ui.Label {

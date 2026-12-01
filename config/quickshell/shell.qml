@@ -1,7 +1,7 @@
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import QtQuick
-import qs.bar as Bar
 import qs.surfaces as Surfaces
 import qs.services as Sys
 
@@ -61,23 +61,34 @@ Scope {
         Sys.Idle.applyBootDefault();
     }
 
+    // Lifetime follows Hyprland's monitor list, not Quickshell.screens ([[quickshell]]).
     Loader {
-        id: barLoader
         active: shell.primaryScreen !== null
 
-        sourceComponent: Bar.Bar {
-            screen: shell.primaryScreen
-            state: shell.state
+        sourceComponent: Scope {
+            // The overlay draws the bar but cannot reserve its strip: a surface anchored to every edge has no zone.
+            PanelWindow {
+                screen: shell.primaryScreen
+                anchors {
+                    top: true
+                    left: true
+                    right: true
+                }
+                implicitHeight: 1
+                exclusiveZone: Metrics.barMargin + Metrics.barHeight
+                color: "transparent"
+                mask: Region {}
+                WlrLayershell.namespace: "quickshell:zone"
+            }
+
+            Surfaces.Overlay {
+                screen: shell.primaryScreen
+                state: shell.state
+            }
         }
     }
 
     // Every surface names the bar's screen; see docs/quickshell.md.
-    Surfaces.Overlay {
-        screen: shell.primaryScreen
-        state: shell.state
-        barWindow: barLoader.item
-    }
-
     Surfaces.Hint {
         screen: shell.primaryScreen
     }

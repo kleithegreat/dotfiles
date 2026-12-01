@@ -4,7 +4,7 @@ import Quickshell
 import qs
 import qs.ui as Ui
 
-Popover {
+Drawer {
     id: root
 
     required property ShellState state
@@ -14,7 +14,6 @@ Popover {
     readonly property int rows: opener.children ? opener.children.values.length : 0
 
     shown: requested && (rows > 0 || trail.length > 0)
-    anchor: state.anchor
     panelWidth: 300
     padded: false
     contentHeight: column.implicitHeight + Metrics.s1 * 2

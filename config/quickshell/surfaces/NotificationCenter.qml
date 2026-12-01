@@ -4,11 +4,10 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Popover {
+Drawer {
     required property ShellState state
 
     shown: state.isOpen("notifications")
-    anchor: state.anchor
     panelHeight: Math.min(520, Math.max(136, header.height + Metrics.s3 + column.implicitHeight + Metrics.panelInset * 2))
 
     ColumnLayout {

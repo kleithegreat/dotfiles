@@ -5,13 +5,12 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Popover {
+Drawer {
     id: root
 
     required property ShellState state
 
     shown: state.isOpen("media")
-    anchor: state.anchor
     contentHeight: player_.implicitHeight
 
     readonly property MprisPlayer player: Sys.Media.player

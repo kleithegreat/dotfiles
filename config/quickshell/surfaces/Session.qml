@@ -6,13 +6,12 @@ import qs.ui as Ui
 import qs.services as Sys
 
 // The two actions that can lose work ask once, in place.
-Popover {
+Drawer {
     id: root
 
     required property ShellState state
 
     shown: state.isOpen("session")
-    anchor: state.anchor
     panelWidth: 240
     contentHeight: menu.implicitHeight
 

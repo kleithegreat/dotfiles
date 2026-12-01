@@ -1,6 +1,7 @@
 pragma Singleton
 
 import QtQuick
+import qs
 
 // One message at a time, the rest queued, so a retry loop cannot flood the screen.
 QtObject {

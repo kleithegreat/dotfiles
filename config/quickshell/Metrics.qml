@@ -33,8 +33,6 @@ QtObject {
     // ── Bar ────────────────────────────────────────────────────────────────
     readonly property int barHeight: 32
     readonly property int barMargin: 6
-    // Fixed budget for the bar's shadow: its screen-edge margin is all the room there is.
-    readonly property int barShadowPad: 6
     readonly property int barItemHeight: 24
     readonly property int barIcon: 16
     readonly property int barInset: 12

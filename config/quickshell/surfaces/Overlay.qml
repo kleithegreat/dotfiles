@@ -3,13 +3,14 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs
+import qs.bar as Bar
 import qs.ui as Ui
 
+// The bar, its drawers and the modal: one window that never unmaps ([[quickshell]]).
 PanelWindow {
     id: overlay
 
     required property ShellState state
-    required property var barWindow
 
     readonly property bool scrimmed: state.current === "settings"
 
@@ -20,55 +21,73 @@ PanelWindow {
         right: true
     }
     color: "transparent"
-    // One property owns visibility; see "one property nothing else can drive false" in docs/quickshell.md.
-    property bool mapped: false
-    visible: mapped
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.namespace: "quickshell:overlay"
-    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "quickshell:bar"
+    // Fullscreen windows cover the bar, but not a surface opened over them.
+    WlrLayershell.layer: state.open_ ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: state.open_ ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    // Excludes the bar strip while open, and everything during the exit linger.
+    // Open, every press is ours, so an outside press can dismiss; closed, only the bar's are.
     mask: Region {
-        x: 0
-        y: Metrics.barHeight + Metrics.barMargin
-        width: overlay.width
-        height: overlay.state.open_ ? Math.max(0, overlay.height - Metrics.barHeight - Metrics.barMargin) : 0
+        item: overlay.state.open_ ? scope : plate.reach
     }
 
-    // Outlives the close by one exit animation.
-    Timer {
-        id: linger
-        interval: Motion.quick
-        onTriggered: overlay.mapped = false
-    }
-
-    Connections {
-        target: overlay.state
-
-        function onCurrentChanged() {
-            if (overlay.state.open_) {
-                linger.stop();
-                overlay.mapped = true;
-            } else {
-                linger.restart();
-            }
-        }
-    }
-
-    // Covers the bar too, so a bar press is not an outside click.
     HyprlandFocusGrab {
         active: overlay.state.open_
-        windows: overlay.state.open_ ? (overlay.barWindow ? [overlay, overlay.barWindow] : [overlay]) : []
+        windows: [overlay]
         onCleared: overlay.state.close()
     }
 
     // Key events travel up from the focused item, so Escape must live on an ancestor of every surface.
     FocusScope {
+        id: scope
         anchors.fill: parent
         focus: true
 
         Keys.onEscapePressed: overlay.state.close()
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: overlay.state.close()
+        }
+
+        Plate {
+            id: plate
+            state: overlay.state
+
+            bar: Bar.Bar {
+                state: overlay.state
+            }
+
+            ControlCenter {
+                state: overlay.state
+            }
+
+            Calendar {
+                state: overlay.state
+            }
+
+            NowPlaying {
+                state: overlay.state
+            }
+
+            NotificationCenter {
+                state: overlay.state
+            }
+
+            Session {
+                state: overlay.state
+            }
+
+            Tray {
+                state: overlay.state
+            }
+
+            TrayMenu {
+                state: overlay.state
+            }
+        }
 
         Rectangle {
             anchors.fill: parent
@@ -81,36 +100,6 @@ PanelWindow {
                 enterCurve: Motion.standard
                 exitCurve: Motion.standard
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-            onPressed: overlay.state.close()
-        }
-
-        ControlCenter {
-            state: overlay.state
-        }
-
-        Calendar {
-            state: overlay.state
-        }
-
-        NowPlaying {
-            state: overlay.state
-        }
-
-        NotificationCenter {
-            state: overlay.state
-        }
-
-        Session {
-            state: overlay.state
-        }
-
-        TrayMenu {
-            state: overlay.state
         }
 
         Settings {

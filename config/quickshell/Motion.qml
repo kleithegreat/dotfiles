@@ -25,4 +25,8 @@ QtObject {
     readonly property var spring: [0.38, 1.21, 0.22, 1.0, 1.0, 1.0]
 
     readonly property real emergeScale: 0.92
+
+    // SpringAnimation units for geometry that can be retargeted: ~180 ms to 86 %, ~1 % overshoot.
+    readonly property real stiffness: 3.5
+    readonly property real damping: 0.35
 }

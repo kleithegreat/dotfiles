@@ -1,138 +1,32 @@
 import QtQuick
-import Quickshell
 import Quickshell.Services.SystemTray
 import qs
 import qs.ui as Ui
 
-// Collapsed behind a disclosure, so app-owned icons never set the bar's width.
-Row {
+// App-owned icons live in a drawer, so they never set the bar's width.
+BarItem {
     id: root
 
     required property ShellState state
 
-    property bool expanded: false
+    readonly property bool open: state.isOpen("tray")
 
-    spacing: 0
     visible: SystemTray.items.values.length > 0
+    contentWidth: Metrics.iconSm
+    hint: SystemTray.items.values.length + " tray items"
+    onActivated: anchor => root.state.open("tray", anchor)
 
-    BarItem {
-        anchors.verticalCenter: parent.verticalCenter
-        contentWidth: Metrics.iconSm
-        hint: root.expanded ? "Hide tray" : SystemTray.items.values.length + " tray items"
-        onActivated: root.expanded = !root.expanded
+    Ui.Icon {
+        anchors.centerIn: parent
+        name: "chevron-left"
+        size: Metrics.iconSm
+        color: root.open ? Theme.text : Theme.textTertiary
+        rotation: root.open ? 90 : -90
 
-        Ui.Icon {
-            anchors.centerIn: parent
-            name: "chevron-left"
-            size: Metrics.iconSm
-            color: root.expanded ? Theme.text : Theme.textTertiary
-            rotation: root.expanded ? 180 : 0
-
-            Behavior on rotation {
-                Ui.Anim {
-                    duration: Motion.quick
-                    easing.bezierCurve: Motion.spring
-                }
-            }
-        }
-    }
-
-    Item {
-        anchors.verticalCenter: parent.verticalCenter
-        height: Metrics.barItemHeight
-        width: root.expanded ? icons.implicitWidth : 0
-        clip: true
-
-        Behavior on width {
+        Behavior on rotation {
             Ui.Anim {
-                duration: Motion.settled
+                duration: Motion.quick
                 easing.bezierCurve: Motion.spring
-            }
-        }
-
-        Row {
-            id: icons
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
-            visible: icons.opacity > 0.001
-            opacity: root.expanded ? 1 : 0
-
-            Behavior on opacity {
-                Ui.Anim {
-                    duration: Motion.quick
-                }
-            }
-
-            Repeater {
-                model: SystemTray.items
-
-                Ui.Pressable {
-                    id: entry
-
-                    required property SystemTrayItem modelData
-
-                    implicitWidth: Metrics.barItemHeight
-                    implicitHeight: Metrics.barItemHeight
-                    radius: Metrics.rControl
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    pressScale: 0.9
-
-                    function present() {
-                        root.state.openMenu(entry.modelData.menu, entry.mapToItem(null, entry.width / 2, 0).x + (Metrics.barMargin - Metrics.barShadowPad));
-                    }
-
-                    onClicked: {
-                        if (entry.modelData.onlyMenu)
-                            entry.present();
-                        else
-                            entry.modelData.activate();
-                    }
-                    onRightClicked: entry.present()
-
-                    // Image.status reports Ready for the theme's magenta placeholder; look the name up first.
-                    readonly property bool resolvable: {
-                        const source = String(entry.modelData.icon || "");
-                        if (source === "")
-                            return false;
-                        const themed = source.match(/^image:\/\/icon\/([^?]+)/);
-                        if (!themed)
-                            return true;
-                        return Quickshell.iconPath(decodeURIComponent(themed[1]), true) !== "";
-                    }
-
-                    Image {
-                        id: art
-                        anchors.centerIn: parent
-                        width: Metrics.iconSm
-                        height: Metrics.iconSm
-                        source: entry.resolvable ? entry.modelData.icon : ""
-                        sourceSize.width: Math.round(Metrics.iconSm * Screen.devicePixelRatio)
-                        sourceSize.height: Math.round(Metrics.iconSm * Screen.devicePixelRatio)
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
-                        visible: entry.resolvable && status === Image.Ready
-                    }
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: Metrics.iconSm
-                        height: Metrics.iconSm
-                        radius: 3
-                        color: Theme.fillActive
-                        visible: !art.visible
-                        antialiasing: true
-
-                        Ui.Label {
-                            anchors.centerIn: parent
-                            text: (entry.modelData.title || entry.modelData.id || "?").charAt(0).toUpperCase()
-                            role: "caption"
-                            font.weight: Theme.weightSemi
-                            color: Theme.textSecondary
-                        }
-                    }
-
-                }
             }
         }
     }

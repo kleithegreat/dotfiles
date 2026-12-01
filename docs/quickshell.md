@@ -8,18 +8,25 @@
   foreground. `Metrics` holds space, radius and size scales, `Motion`
   durations and curves. A one-widget constant lives at that widget, or
   nowhere. Widgets never reach for palette slots.
-- Panels are opaque. Only the bar and the modal scrim are translucent, and
-  their alphas stay above `ignore_alpha` in `config/hypr/rules.lua` or they
-  lose blur. Menus (the session menu) take no scrim.
+- Panels are opaque. Only the bar, its drawers and the modal scrim are
+  translucent, and their alphas stay above `ignore_alpha` in
+  `config/hypr/rules.lua` or they lose blur. Drawers take no scrim.
 - At most one managed surface is open: one name in `ShellState`. The overlay
-  owns focus, outside-click dismissal and the scrim; its mask excludes the bar.
+  window draws the bar, the drawers and the modal, and never unmaps: mapping a
+  full-screen layer per open was the shell's worst hitch. It owns focus,
+  outside-click dismissal and the scrim; closed, its mask is the bar alone.
 - Motion is QML's alone: `quickshell:*` layers are `no_anim` in
   `config/hypr/rules.lua`. Hyprland's unconfigured `layers` animation
   inherits `global` (~800 ms) and stacks on every map and unmap, which reads
   as the whole shell lagging.
-- Surfaces grow from the control that summoned them. Bar items publish their
-  origin (`ShellState.setOrigin`), so a keybind-opened surface grows from its
-  button too.
+- Bar surfaces are drawers: one outline with the bar (`Plate`), grown out of
+  the control that summoned them, morphing into the next drawer rather than
+  closing and reopening, and shrinking back into the control. Bar items
+  publish their origin (`ShellState.setOrigin`), so a keybind-opened drawer
+  grows from its button too. Drawers move by geometry, never by scale, so
+  text stays crisp without layering.
+- Geometry that can be retargeted mid-flight runs on `Ui.Spring`: velocity
+  carries over, where a curve restarts from rest and visibly stalls.
 - The shell lives on exactly one output, chosen by the daemon
   ([[desktopctl]]), and every window names it; an unnamed window defaults to
   `screens[0]`.
@@ -104,9 +111,6 @@ that block is load-bearing.
 `Image.status` is `Ready` for the placeholder; test names with
 `Quickshell.iconPath(name, true)` first and fall back to a monogram.
 
-### The exclusive zone excludes the surface's own margin
-Layer-shell reserves `margin + exclusive_zone`; the zone is the bar height only.
-
 ### `Repeater.itemAt` in a binding never re-evaluates
 It reads as null while the delegates are being created and nothing notifies
 once they exist, not even through a `count` dependency. A delegate that must
@@ -120,6 +124,11 @@ A binding on `mapToItem`/`mapToGlobal` captures zero; bar items expose
 A new file is not in the generated qmldir until a restart (`nrs` restarts the
 shell when its files moved). Settings panes are reached through
 `Loader.source`, so their edits also need a restart.
+
+### `Quickshell.Services.SystemTray` shadows the bar's `Status`
+It exports a `Status` enum, so `bar/Status.qml` becomes "Element is not
+creatable" in any file importing it. The tray button keeps that import in
+`bar/Tray.qml`.
 
 ### A sibling type resolves only in a directory imported as a module
 `ui/` files use siblings bare because `qs.ui` is imported elsewhere.
@@ -140,8 +149,7 @@ The bufferbloat ping must be stopped with `kill -INT`.
 
 ### A layer surface's own buffer clips its shadow
 Windows holding a floating `Surface` reserve `Surface.shadowPad` and pull their
-margin back by it; `Metrics.shadowReach` derives from `elevation`. The bar
-uses the fixed `Metrics.barShadowPad`. The padding needs a `mask` or it eats
+margin back by it; `Metrics.shadowReach` derives from `elevation`. The padding needs a `mask` or it eats
 desktop clicks.
 
 ### `layer.enabled` on a `Surface` clips its shadow
@@ -149,5 +157,5 @@ The layer renders at the item's size, so the shadow vanishes for the whole
 entrance animation. `Surface.flatten` layers the content instead;
 `layer.sourceRect` darkens the panel rather than fixing it.
 
-### Popover content declares its own height
+### Drawer content declares its own height
 Deriving it from the holder is a binding loop QML resolves to zero height.

@@ -4,13 +4,12 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Popover {
+Drawer {
     id: root
 
     required property ShellState state
 
     shown: state.isOpen("control")
-    anchor: state.anchor
     contentHeight: stack.implicitHeight
 
     ColumnLayout {
