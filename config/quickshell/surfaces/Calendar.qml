@@ -14,7 +14,7 @@ Drawer {
     panelWidth: cell * 7 + Metrics.panelInset * 2
     contentHeight: month.implicitHeight
 
-    readonly property int cell: 36
+    readonly property int cell: 40
 
     property int offset: 0
 
@@ -101,7 +101,7 @@ Drawer {
 
                     Rectangle {
                         anchors.centerIn: parent
-                        width: Metrics.s6 + Metrics.s1
+                        width: Metrics.s8
                         height: width
                         radius: width / 2
                         color: Theme.accent
@@ -113,7 +113,7 @@ Drawer {
                         anchors.centerIn: parent
                         visible: slot.filled
                         text: slot.day
-                        role: "callout"
+                        role: "body"
                         numeric: true
                         font.weight: slot.isToday ? Theme.weightSemi : Theme.weightRegular
                         color: slot.isToday ? Theme.onAccent : Theme.textSecondary

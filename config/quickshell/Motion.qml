@@ -2,7 +2,7 @@ pragma Singleton
 
 import QtQuick
 
-// Material 3's expressive motion tokens. Pick by intent, not by feel.
+// Motion tokens, timed to Hyprland's own animations. Pick by intent, not by feel.
 QtObject {
     // A state flip the pointer is already committed to — hover, press, toggle.
     readonly property int instant: 150
@@ -15,8 +15,8 @@ QtObject {
 
     // Easing.BezierSpline control points: [cx1, cy1, cx2, cy2, 1, 1]
 
-    // Colour and opacity.
-    readonly property var standard: [0.2, 0.0, 0.0, 1.0, 1.0, 1.0]
+    // Colour and opacity: Hyprland's `myBezier` (config/hypr/appearance.lua), so fades keep the compositor's rhythm.
+    readonly property var standard: [0.05, 0.9, 0.1, 1.05, 1.0, 1.0]
     // Travel that must land exactly: scrolling, a panel resizing to its content.
     readonly property var enter: [0.05, 0.7, 0.1, 1.0, 1.0, 1.0]
     // Gets out of the way. Exits are never as slow as entrances.
@@ -26,7 +26,8 @@ QtObject {
 
     readonly property real emergeScale: 0.92
 
-    // SpringAnimation units for geometry that can be retargeted: ~180 ms to 86 %, ~1 % overshoot.
-    readonly property real stiffness: 3.5
-    readonly property real damping: 0.35
+    // SpringAnimation units for geometry that can be retargeted, tuned to track `myBezier` at
+    // Hyprland's speed 4: ~65 ms to 83 %, ~0.5 % overshoot, settled by ~320 ms.
+    readonly property real stiffness: 14
+    readonly property real damping: 0.65
 }
