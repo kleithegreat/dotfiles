@@ -81,9 +81,12 @@ in
     trusted-users = [ "root" "@wheel" ];
     system-features = lib.mkIf pkgs.optimize.enabled (lib.mkAfter [ pkgs.optimize.hostFeature ]);
     auto-optimise-store = true;
-    # autolith's binary cache.
+    # autolith's binary cache; it re-serves its crane build inputs under nix-community's signature.
     substituters = [ "https://symbolics.cachix.org" ];
-    trusted-public-keys = [ "symbolics.cachix.org-1:Wdgpxequ4fzP4FAckIf4MqMG9OpNxWz6CttNwiGf4AI=" ];
+    trusted-public-keys = [
+      "symbolics.cachix.org-1:Wdgpxequ4fzP4FAckIf4MqMG9OpNxWz6CttNwiGf4AI="
+      "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
+    ];
   };
   nix.gc = {
     automatic = true;

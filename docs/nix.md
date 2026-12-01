@@ -66,9 +66,11 @@ The builder reports them a layer at a time; mapping every option
 `common-config.nix` sets to the Kconfig file defining it finds them at once.
 The TV media switches are forced on until `MEDIA_SUPPORT_FILTER` is set.
 
-### Home Manager tracks `master` until `release-26.11` exists
-An older release branch warns on every switch once nixos-unstable starts a new
-cycle. Move to the branch when it exists; don't disable
+### The Home Manager release-mismatch warning means a stale lock
+nixos-unstable is always the next release, so Home Manager tracks `master`,
+never a release branch. When unstable bumps its version, `master` follows
+within days; until the lock catches up every switch warns. Fix it with
+`nix flake update home-manager`; don't disable
 `home.enableNixpkgsReleaseCheck`.
 
 ### `texlive.combined.scheme-medium` recurses on this pin
