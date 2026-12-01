@@ -173,6 +173,24 @@ in
         <string>SF Pro Text</string>
       </edit>
     </match>
+    <!-- Cozette is a vectorized pixel font: snap horizontal stems too and drop RGB fringes. -->
+    <match target="font">
+      <test name="family" compare="contains">
+        <string>CozetteVector Nerd Font</string>
+      </test>
+      <edit name="hinting" mode="assign">
+        <bool>true</bool>
+      </edit>
+      <edit name="autohint" mode="assign">
+        <bool>true</bool>
+      </edit>
+      <edit name="hintstyle" mode="assign">
+        <const>hintfull</const>
+      </edit>
+      <edit name="rgba" mode="assign">
+        <const>none</const>
+      </edit>
+    </match>
   </fontconfig>
     '';
   };

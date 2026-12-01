@@ -1,5 +1,8 @@
 { lib, stdenvNoCC, cozette, fontforge, nerd-font-patcher, python3 }:
 
+let
+  pythonEnv = python3.withPackages (ps: [ ps.fonttools ]);
+in
 stdenvNoCC.mkDerivation {
   pname = "cozette-nerd-font";
   inherit (cozette) version;
@@ -9,7 +12,7 @@ stdenvNoCC.mkDerivation {
   nativeBuildInputs = [
     fontforge
     nerd-font-patcher
-    python3
+    pythonEnv
   ];
 
   buildPhase = /* bash */ ''
@@ -73,6 +76,8 @@ PY
 
     python3 - <<'PY'
 import concurrent.futures, glob, os, subprocess
+from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib.tables import ttProgram
 
 workers = max(1, int(os.environ.get("NIX_BUILD_CORES", "1")))
 jobs = []
@@ -83,6 +88,22 @@ for path in sorted(glob.glob("prep/*.ttf")):
 with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
     for future in [pool.submit(subprocess.run, cmd, check=True) for cmd in jobs]:
         future.result()
+
+# nerd-font-patcher leaves a single hinted .notdef + cvt and gasp = 2, marking the font hinted while ASCII stays unhinted.
+for path in sorted(glob.glob("patched/*.ttf")):
+    tt = TTFont(path)
+    for table in ("cvt ", "fpgm", "prep"):
+        if table in tt:
+            del tt[table]
+    for glyph_name in tt["glyf"].keys():
+        glyph = tt["glyf"][glyph_name]
+        if hasattr(glyph, "program"):
+            glyph.program = ttProgram.Program()
+    if "gasp" not in tt:
+        tt["gasp"] = newTable("gasp")
+        tt["gasp"].version = 1
+    tt["gasp"].gaspRange = {65535: 15}
+    tt.save(path)
 PY
 
     runHook postBuild

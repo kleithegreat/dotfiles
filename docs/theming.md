@@ -161,7 +161,7 @@ first switch to a scheme whose extension it lacks shows its default theme
 until Zed restarts.
 The terminal needs the `... Nerd Font Mono` family first or glyphs are boxes.
 
-### Cozette and raw TX-02 need FontForge normalization before Nerd Font patching
+### Cozette, TX-02, and Comic Code need normalization and hinting before/after Nerd Font patching
 `pkgs.cozette`'s `Cozette` family ships only 13 px and 26 px bitmap strikes
 and appears in `Qt.fontFamilies()` with foundry suffixes (`Cozette [PfEd]`),
 while `CozetteVector` ships zero line padding (`1.000 * UPM`), `CozetteVectorBold`
@@ -170,9 +170,21 @@ Nerd Font icons. `pkgs/cozette-nerd-font` unifies both weights under
 `CozetteVector`, widens every cell to `1102`, sets `1.20 * UPM` line metrics
 without changing `f.em` (`f.ascent`/`f.descent` in FontForge rescale `em`), and
 patches with `nerd-font-patcher` — which also replaces the shorter `1.0em`
-Powerline glyphs. Likewise, raw `TX-02` faces all carry `fullname = "TX-02"`,
-so `pkgs/tx-02` normalizes `fullname`, weight, and `italicangle` before patching
-or all four weights collapse into `Regular`.
+Powerline glyphs. Because `nerd-font-patcher` leaves a single hinted `.notdef` +
+`cvt` and `gasp = 2` on `CozetteVector` (flipping `fonthashint` on while ASCII
+stays unhinted), `pkgs/cozette-nerd-font` strips glyph bytecode/tables and sets
+`gasp = 15`, and `system/configuration.nix` pins `CozetteVector Nerd Font` to
+`hintfull` + `autohint` + `rgba=none` so vertical pixel stems snap without RGB
+fringes.
+
+Raw `TX-02` faces share `fullname = "TX-02"` (collapsing all four weights into
+`Regular`), ship `head.flags = 0x0000` (bit 1 cleared despite `hmtx.lsb == xmin`,
+causing FontForge/`nerd-font-patcher` to double every glyph's `lsb`), and carry
+zero CFF hints with unsorted `BlueValues`; `pkgs/tx-02` fixes `head.flags`,
+metadata, and `BlueValues` in `fontTools` and runs `psautohint` before patching.
+`pkgs/comic-code` converts `Comic Code Ligatures` to `ttfautohint`-hinted
+TrueType before patching so FreeType hints it like the other TTF monospace fonts
+rather than softening rounded strokes with Adobe CFF stem darkening.
 
 ### Vicinae needs both appearance slots and a full restart
 `vicinae theme set` exits 0 but persists to the store-owned `settings.json`,
