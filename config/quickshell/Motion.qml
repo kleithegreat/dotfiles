@@ -27,7 +27,7 @@ QtObject {
     readonly property real emergeScale: 0.92
 
     // SpringAnimation units for geometry that can be retargeted, tuned to track `myBezier` at
-    // Hyprland's speed 4: ~65 ms to 83 %, ~0.5 % overshoot, settled by ~320 ms.
-    readonly property real stiffness: 14
-    readonly property real damping: 0.65
+    // speed 5, a beat behind Hyprland's 4: ~80 ms to 83 %, ~0.5 % overshoot, settled by ~380 ms.
+    readonly property real stiffness: 10
+    readonly property real damping: 0.57
 }
