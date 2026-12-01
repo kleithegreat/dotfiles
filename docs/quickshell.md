@@ -90,6 +90,12 @@ every entrance played the exit's timing and every exit the entrance's; it
 looked like choppy motion, not like a swap. Direction-dependent animations go
 through `Ui.Reveal`, which decides from its own `targetValue`.
 
+### Turning a mapped surface `Exclusive` drops the focus grab
+The overlay stays mapped, so its keyboard focus flips as a surface opens.
+Flipping it to `Exclusive` while `HyprlandFocusGrab` activates makes Hyprland
+clear the grab at once: every surface closes the instant it opens. `OnDemand`
+keeps the grab, and the grab hands the surface the keyboard, so Escape works.
+
 ### A geometry animation on a window that unmaps replays when it maps
 A `Behavior` queued while hidden runs in full on map, so hints slid across the
 screen. Geometry is placed while hidden and animated only while shown; those

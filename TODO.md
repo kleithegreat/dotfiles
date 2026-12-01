@@ -18,8 +18,9 @@ Open issues and pending validations. Delete entries when resolved.
       including enterprise; Display staged apply and its revert countdown;
       tray menus.
 - [ ] Quickshell drawers (`docs/quickshell.md`), what the nested rig could
-      not prove: a click outside any drawer still dismisses it (the rig had to
-      neuter `HyprlandFocusGrab`); opening over a fullscreen window shows the
+      not prove: a click outside any drawer, and on another monitor, still
+      dismisses it; typing works in Settings' fields (the overlay takes the
+      keyboard `OnDemand` now); opening over a fullscreen window shows the
       bar and drawer, and closing drops them back under it with no flicker
       from the Top/Overlay layer swap; a tray icon's menu morphs out of the
       tray drawer; hovering the bar while nothing is open never blocks clicks

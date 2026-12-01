@@ -25,7 +25,8 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell:bar"
     // Fullscreen windows cover the bar, but not a surface opened over them.
     WlrLayershell.layer: state.open_ ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: state.open_ ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // Never Exclusive: it drops the focus grab ([[quickshell]]).
+    WlrLayershell.keyboardFocus: state.open_ ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     // Open, every press is ours, so an outside press can dismiss; closed, only the bar's are.
     mask: Region {
