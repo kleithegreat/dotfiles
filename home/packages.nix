@@ -69,7 +69,7 @@
     rsync
     usbutils
     lm_sensors
-    nvtopPackages.full
+    nvtop
     nmap
     dnsutils
     traceroute
