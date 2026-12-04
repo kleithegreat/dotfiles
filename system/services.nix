@@ -156,9 +156,10 @@ in
   services.gnome.gnome-keyring.enable = true;
   # gcr's agent for every PAM login; pam_env runs before pam_systemd, so name the uid.
   environment.sessionVariables.SSH_AUTH_SOCK = "/run/user/${toString config.users.users.kevin.uid}/gcr/ssh";
-  security.pam.services.sddm.enableGnomeKeyring = true;
+  # SDDM includes `login`, which carries pam_gnome_keyring for both.
   security.pam.services.login.enableGnomeKeyring = true;
   security.pam.services.hyprlock.enableGnomeKeyring = true;
+  security.pam.services.passwd.enableGnomeKeyring = true;
 
   services.gvfs.enable = true;
   programs.dconf.enable = true;
