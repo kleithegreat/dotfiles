@@ -133,6 +133,7 @@
     rose-pine-cursor
     rose-pine-hyprcursor
     bibata-cursors
+    apple-cursor
     python3
     nodejs
     qt6.qtdeclarative

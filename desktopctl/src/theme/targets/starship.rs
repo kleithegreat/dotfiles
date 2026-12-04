@@ -21,6 +21,10 @@ const WCAG_AA_NON_TEXT: f64 = 3.0;
 /// reads as a seam rather than as one continuous bar.
 const MIN_PLATE_SEPARATION: f64 = 0.09;
 
+/// Minimum Oklab separation between non-adjacent coloured plates so low-chroma
+/// palettes do not repeat a hue across the bar.
+const MIN_DISTINCT_PLATE: f64 = 0.05;
+
 /// Neutral plates mix `bg` toward `fg` instead of reusing `bg1`/`bg3`, which are too close to `bg`.
 const TOOL_PLATE_MIX: f64 = 0.18;
 const TIME_PLATE_MIX: f64 = 0.38;
@@ -43,28 +47,41 @@ fn readable_on(plate: &str, colors: &ColorScheme) -> String {
     )
 }
 
-/// First candidate far enough from every placed plate, else the furthest one; see docs/theming.md.
-fn distinct_plate(candidates: &[&str], placed: &[String]) -> String {
-    let separation = |candidate: &str| {
-        placed
+/// First candidate clearing `MIN_PLATE_SEPARATION` against both `adjacent` and
+/// `earlier`, else the candidate clearing `adjacent` that stays furthest from `earlier`.
+fn distinct_plate(candidates: &[&str], adjacent: &str, earlier: &[&str]) -> String {
+    let min_sep = |candidate: &str, others: &[&str]| {
+        others
             .iter()
             .map(|plate| color_difference(candidate, plate))
             .fold(f64::INFINITY, f64::min)
     };
 
-    let mut best = candidates[0];
-    let mut best_separation = f64::NEG_INFINITY;
-    for candidate in candidates {
-        let distance = separation(candidate);
-        if distance >= MIN_PLATE_SEPARATION {
-            return (*candidate).to_owned();
-        }
-        if distance > best_separation {
-            best_separation = distance;
-            best = candidate;
-        }
+    if let Some(best) = candidates.iter().find(|&&candidate| {
+        color_difference(candidate, adjacent) >= MIN_PLATE_SEPARATION
+            && min_sep(candidate, earlier) >= MIN_PLATE_SEPARATION
+    }) {
+        return (*best).to_owned();
     }
-    best.to_owned()
+
+    if let Some(best) = candidates
+        .iter()
+        .filter(|&&candidate| color_difference(candidate, adjacent) >= MIN_PLATE_SEPARATION)
+        .max_by(|&&left, &&right| {
+            min_sep(left, earlier).total_cmp(&min_sep(right, earlier))
+        })
+    {
+        return (*best).to_owned();
+    }
+
+    candidates
+        .iter()
+        .max_by(|&&left, &&right| {
+            color_difference(left, adjacent).total_cmp(&color_difference(right, adjacent))
+        })
+        .copied()
+        .unwrap_or(candidates[0])
+        .to_owned()
 }
 
 /// Base hue while legible on `bg`, else the bright variant; never the higher-contrast one (solarized's bright red is orange).
@@ -98,12 +115,11 @@ fn plates(colors: &ColorScheme) -> Plates {
             &colors.orange_bright,
             &colors.red_bright,
         ],
-        std::slice::from_ref(&colors.yellow),
+        &colors.yellow,
+        &[],
     );
-    let mut placed = vec![identity.clone()];
 
-    let path = distinct_plate(&[&colors.yellow, &colors.yellow_bright], &placed);
-    placed.push(path.clone());
+    let path = distinct_plate(&[&colors.yellow, &colors.yellow_bright], &identity, &[]);
 
     // "aqua" in gruvbox's names, which is this palette's cyan slot.
     let git = distinct_plate(
@@ -113,9 +129,9 @@ fn plates(colors: &ColorScheme) -> Plates {
             &colors.green,
             &colors.green_bright,
         ],
-        &placed,
+        &path,
+        &[&identity],
     );
-    placed.push(git.clone());
 
     let lang = distinct_plate(
         &[
@@ -124,7 +140,8 @@ fn plates(colors: &ColorScheme) -> Plates {
             &colors.purple,
             &colors.purple_bright,
         ],
-        &placed,
+        &git,
+        &[&identity, &path],
     );
 
     Plates {
@@ -219,12 +236,17 @@ mod tests {
                 ("lang", &plates.lang),
             ];
             for (index, (left_label, left)) in coloured.iter().enumerate() {
-                for (right_label, right) in &coloured[index + 1..] {
+                for (offset, (right_label, right)) in coloured[index + 1..].iter().enumerate() {
                     let distance = color_difference(left, right);
+                    let threshold = if offset == 0 {
+                        MIN_PLATE_SEPARATION
+                    } else {
+                        MIN_DISTINCT_PLATE
+                    };
                     assert!(
-                        distance >= MIN_PLATE_SEPARATION,
+                        distance >= threshold,
                         "{name}: {left_label} {left} and {right_label} {right} \
-                         are only {distance:.3} apart"
+                         are only {distance:.3} apart (expected >= {threshold:.2})"
                     );
                 }
             }

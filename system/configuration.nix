@@ -6,6 +6,7 @@ let
     # Applications — home.packages
     "antigravity-cli"
     "antigravity-ide"
+    "apple_cursor"
     "bambu-studio"
     "chatgpt"
     "chatgpt-primary-runtime"
@@ -146,7 +147,6 @@ in
     comic-code
     tx-02
     overpass
-    inter
     geist-font
     ibm-plex
     rubik

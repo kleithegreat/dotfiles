@@ -16,6 +16,7 @@ in
   home.packages = [
     pkgs.adwaita-icon-theme
     pkgs.colloid-icon-theme
+    pkgs.morewaita-icon-theme
     pkgs.neuwaita
     pkgs.papirus-icon-theme
   ];

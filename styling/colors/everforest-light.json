@@ -1,0 +1,42 @@
+{
+  "family": "everforest",
+  "variant": "light",
+  "appearance": "light",
+  "app_themes": {
+    "bat": "base16",
+    "snappy_switcher": "catppuccin-latte.ini",
+    "vicinae": "everforest-light",
+    "vscode": {
+      "name": "Everforest Light",
+      "extension_id": "sainnhe.everforest"
+    },
+    "zed": {
+      "name": "Everforest Light Medium (regular)",
+      "extension_id": "everforest"
+    }
+  },
+  "colors": {
+    "bg":           "#fdf6e3",
+    "bg_dim":       "#efebd4",
+    "bg1":          "#f4f0d9",
+    "bg2":          "#efebd4",
+    "bg3":          "#e6e2cc",
+    "fg":           "#5c6a72",
+    "comment":      "#939f91",
+    "red":          "#f85552",
+    "green":        "#8da101",
+    "yellow":       "#dfa000",
+    "blue":         "#3a94c5",
+    "purple":       "#df69ba",
+    "cyan":         "#35a77c",
+    "orange":       "#f57d26",
+    "accent":       "#8da101",
+    "red_bright":   "#f85552",
+    "green_bright": "#8da101",
+    "yellow_bright":"#dfa000",
+    "blue_bright":  "#3a94c5",
+    "purple_bright":"#df69ba",
+    "cyan_bright":  "#35a77c",
+    "orange_bright":"#f57d26"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "family": "everforest",
+  "variant": "dark",
+  "appearance": "dark",
+  "app_themes": {
+    "bat": "base16",
+    "snappy_switcher": "gruvbox-dark.ini",
+    "vicinae": "everforest-dark",
+    "vscode": {
+      "name": "Everforest Dark",
+      "extension_id": "sainnhe.everforest"
+    },
+    "zed": {
+      "name": "Everforest Dark Medium (regular)",
+      "extension_id": "everforest"
+    }
+  },
+  "colors": {
+    "bg":           "#2d353b",
+    "bg_dim":       "#232a2e",
+    "bg1":          "#343f44",
+    "bg2":          "#3d484d",
+    "bg3":          "#475258",
+    "fg":           "#d3c6aa",
+    "comment":      "#859289",
+    "red":          "#e67e80",
+    "green":        "#a7c080",
+    "yellow":       "#dbbc7f",
+    "blue":         "#7fbbb3",
+    "purple":       "#d699b6",
+    "cyan":         "#83c092",
+    "orange":       "#e69875",
+    "accent":       "#a7c080",
+    "red_bright":   "#e67e80",
+    "green_bright": "#a7c080",
+    "yellow_bright":"#dbbc7f",
+    "blue_bright":  "#7fbbb3",
+    "purple_bright":"#d699b6",
+    "cyan_bright":  "#83c092",
+    "orange_bright":"#e69875"
+  }
+}

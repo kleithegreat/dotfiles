@@ -4,7 +4,7 @@ import QtQuick
 
 // The option lists settings surfaces offer: data only, never read from the system.
 QtObject {
-    readonly property var systemFonts: ["SF Pro", "Geist", "Inter", "Overpass", "IBM Plex Sans", "Rubik", "Noto Sans", "Cantarell", "Source Sans 3"]
+    readonly property var systemFonts: ["SF Pro", "Geist", "Overpass", "IBM Plex Sans", "Rubik", "Noto Sans", "Cantarell", "Source Sans 3"]
 
     // The value the backend wants differs from the name a person recognizes.
     readonly property var monoFonts: [
@@ -18,9 +18,9 @@ QtObject {
         { label: "Iosevka", value: "Iosevka Nerd Font" }
     ]
 
-    readonly property var iconThemes: ["Neuwaita", "Colloid", "Colloid-Dark", "Colloid-Light", "Papirus-Dark", "Papirus", "Papirus-Light", "Adwaita", "hicolor"]
+    readonly property var iconThemes: ["Neuwaita", "MoreWaita", "Colloid", "Colloid-Dark", "Colloid-Light", "Papirus-Dark", "Papirus", "Papirus-Light", "Adwaita", "hicolor"]
 
-    readonly property var cursorThemes: ["Adwaita", "BreezeX-RosePine-Linux", "BreezeX-RosePineDawn-Linux", "Bibata-Modern-Classic", "Bibata-Modern-Ice", "Bibata-Original-Classic", "Bibata-Original-Ice"]
+    readonly property var cursorThemes: ["Adwaita", "BreezeX-RosePine-Linux", "BreezeX-RosePineDawn-Linux", "Bibata-Modern-Classic", "Bibata-Modern-Ice", "Bibata-Original-Classic", "Bibata-Original-Ice", "macOS", "macOS-White"]
 
     readonly property var installed: {
         const families = Qt.fontFamilies();
