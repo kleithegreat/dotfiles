@@ -22,19 +22,33 @@ PanelWindow {
 
     // The strip's own width lags one map behind; the screen's does not.
     readonly property real span: window.screen ? window.screen.width : 0
+    readonly property real targetWidth: caption.implicitWidth + Metrics.s4 * 2
+    readonly property real targetX: Math.max(Metrics.gap, Math.min(window.span - targetWidth - Metrics.gap, Sys.Hint.anchor - targetWidth / 2))
+
+    Ui.Spring {
+        id: widthSpring
+        to: window.targetWidth
+        animate: Sys.Hint.showing
+    }
+
+    Ui.Spring {
+        id: xSpring
+        to: window.targetX
+        animate: Sys.Hint.showing
+    }
 
     Ui.Surface {
         id: bubble
 
-        x: Math.max(Metrics.gap, Math.min(window.span - width - Metrics.gap, Sys.Hint.anchor - width / 2))
+        x: xSpring.value
         y: bubble.shadowPad
-        width: caption.implicitWidth + Metrics.s4 * 2
+        width: widthSpring.value
         height: Metrics.controlHeight + Metrics.s1
         radius: height / 2
         elevation: 18
 
         opacity: Sys.Hint.showing ? 1 : 0
-        flatten: emergeAnim.running || fadeAnim.running || travelAnim.running
+        flatten: emergeAnim.running || fadeAnim.running || xSpring.running || widthSpring.running
 
         property real emerge: Sys.Hint.showing ? 1 : Motion.emergeScale
 
@@ -58,21 +72,7 @@ PanelWindow {
             enterDuration: Motion.quick
             exitDuration: Motion.instant
             enterCurve: Motion.standard
-        }
-
-        // Animated only while shown: a queued move replays on map ([[quickshell]]).
-        Behavior on x {
-            enabled: Sys.Hint.showing
-
-            Ui.Spring {
-                id: travelAnim
-            }
-        }
-
-        Behavior on width {
-            enabled: Sys.Hint.showing
-
-            Ui.Spring {}
+            exitCurve: Motion.standard
         }
 
         Ui.Label {

@@ -46,5 +46,6 @@ Item {
         id: holder
         anchors.fill: parent
         layer.enabled: root.flatten
+        layer.smooth: true
     }
 }

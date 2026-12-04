@@ -165,3 +165,14 @@ entrance animation. `Surface.flatten` layers the content instead;
 
 ### Drawer content declares its own height
 Deriving it from the holder is a binding loop QML resolves to zero height.
+
+### `SpringAnimation` steps in fixed 16 ms ticks
+`ui/Spring.qml` implements a closed-form damped spring on `FrameAnimation`
+instead of Qt's `SpringAnimation`, because `QSpringAnimation` quantizes time by
+`elapsed / 16` (~62.5 Hz stutter on 120/144 Hz panels).
+
+### Qt's Wayland EGL backend drops to the `basic` render loop on NVIDIA
+Qt disables threaded EGL when `GL_VENDOR` is NVIDIA and `XDG_CURRENT_DESKTOP`
+is set, capping Quickshell to a ~60 Hz timer. `hosts/desktop/env.lua` sets
+`QSG_RHI_BACKEND=vulkan` to keep threaded vsync pacing; never move it to shared
+`env.lua`, as Vulkan wakes the laptop's suspended dGPU (`[[nvidia]]`).

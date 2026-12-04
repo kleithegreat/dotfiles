@@ -18,7 +18,9 @@ Item {
     anchors.horizontalCenter: parent.horizontalCenter
     width: panelWidth
     height: panelHeight
-    visible: opacity > 0.001
+    visible: shown || opacity > 0.001
+    layer.enabled: root.visible && (root.opacity < 0.999 || Math.abs(root.drop) > 0.01 || (root.parent !== null && Math.abs(root.parent.width - root.width) > 0.5))
+    layer.smooth: true
 
     // The contents settle a beat after the shape starts to open, from just above.
     opacity: shown ? 1 : 0
@@ -33,10 +35,13 @@ Item {
         enterDuration: Motion.quick
         enterCurve: Motion.standard
         exitDuration: Motion.instant
+        exitCurve: Motion.standard
     }
     Ui.Reveal on drop {
         shownValue: 0
         enterDelay: Motion.follow
+        enterDuration: Motion.quick
+        exitDuration: Motion.instant
     }
 
     Item {

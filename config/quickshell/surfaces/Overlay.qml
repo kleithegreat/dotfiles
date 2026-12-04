@@ -23,8 +23,8 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "quickshell:bar"
-    // Fullscreen windows cover the bar, but not a surface opened over them.
-    WlrLayershell.layer: state.open_ ? WlrLayer.Overlay : WlrLayer.Top
+    // Fullscreen windows cover the bar, but not a surface opened or closing over them.
+    WlrLayershell.layer: state.open_ || plate.open || settings.visible || scrim.visible ? WlrLayer.Overlay : WlrLayer.Top
     // Never Exclusive: it drops the focus grab ([[quickshell]]).
     WlrLayershell.keyboardFocus: state.open_ ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
@@ -91,6 +91,7 @@ PanelWindow {
         }
 
         Rectangle {
+            id: scrim
             anchors.fill: parent
             color: Theme.scrim
             opacity: overlay.scrimmed ? 1 : 0
@@ -104,6 +105,7 @@ PanelWindow {
         }
 
         Settings {
+            id: settings
             state: overlay.state
         }
     }

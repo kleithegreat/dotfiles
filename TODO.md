@@ -25,6 +25,10 @@ Open issues and pending validations. Delete entries when resolved.
       from the Top/Overlay layer swap; a tray icon's menu morphs out of the
       tray drawer; hovering the bar while nothing is open never blocks clicks
       on windows just below it.
+- [ ] Desktop Quickshell on Vulkan (`docs/quickshell.md`): after switching,
+      confirm `QSG_INFO=1 quickshell` reports the threaded Vulkan render loop
+      at 144 Hz and that `Plate`, `RectangularShadow`, and `Settings` render
+      cleanly.
 - [ ] Laptop Bluetooth: turn the adapter on from the Control Center tile,
       pair something in Settings → Bluetooth, and confirm audio routes to it.
       The shell's native adapter path has never run against a real bluez.

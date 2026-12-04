@@ -36,25 +36,27 @@ Item {
     readonly property real fillet: Metrics.rPanel
 
     // Animated toward the page; collapses into the summoning control when nothing is shown.
-    property real w: page ? page.panelWidth : 0
-    property real h: page ? page.panelHeight : 0
-    property real cx: state.anchor
-
-    Behavior on w {
-        Ui.Spring {}
+    Ui.Spring {
+        id: wSpring
+        to: root.page ? root.page.panelWidth : 0
     }
-    Behavior on h {
-        Ui.Spring {}
+    Ui.Spring {
+        id: hSpring
+        to: root.page ? root.page.panelHeight : 0
     }
     // A closed drawer re-centres at once; an open one travels to its next control.
-    Behavior on cx {
-        enabled: root.h > 0.5
-
-        Ui.Spring {}
+    Ui.Spring {
+        id: cxSpring
+        to: root.state.anchor
+        animate: root.h > 0.5
     }
 
+    readonly property real w: wSpring.value
+    readonly property real h: hSpring.value
+    readonly property real cx: cxSpring.value
     readonly property real dw: Math.max(0, w)
     readonly property real dh: Math.max(0, h)
+    readonly property bool open: dh > 0.5
     // Kept clear of the bar's own corners so each fillet has room.
     readonly property real dl: Math.max(barLeft + rounding + fillet, Math.min(barRight - rounding - fillet - dw, cx - dw / 2))
     readonly property real dr: dl + dw
@@ -87,7 +89,10 @@ Item {
     }
 
     Shape {
-        anchors.fill: parent
+        x: 0
+        y: 0
+        width: root.width
+        height: Math.ceil(root.barBottom + root.dh) + 2
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
