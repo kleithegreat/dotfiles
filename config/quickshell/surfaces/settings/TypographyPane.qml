@@ -9,8 +9,128 @@ Ui.Scroll {
 
     contentHeight: body.height
 
-    readonly property string systemFont: Sys.Appearance.value("system_font", "")
-    readonly property string monoFont: Sys.Appearance.value("mono_font", "")
+    component FontPreview: Ui.Card {
+        id: preview
+
+        required property string family
+        required property int pointSize
+        required property string sample
+
+        Layout.fillWidth: true
+        implicitHeight: sampleText.implicitHeight + Metrics.s3 * 2
+
+        Text {
+            id: sampleText
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Metrics.s3
+            text: preview.sample
+            font.family: preview.family
+            font.pointSize: preview.pointSize
+            color: Theme.text
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            renderType: Text.NativeRendering
+        }
+    }
+
+    component FontOption: Ui.Pressable {
+        id: option
+
+        required property string key
+        required property string family
+        required property string label
+        required property string glyph
+        required property int glyphSize
+        readonly property bool selected: Sys.Appearance.value(key, "") === family
+        readonly property bool installed: Catalog.available(family)
+
+        Layout.fillWidth: true
+        implicitHeight: optionRow.implicitHeight + Metrics.s2 * 2
+        radius: Metrics.rCard
+        showFill: false
+        pressScale: 0.98
+        opacity: installed ? 1 : 0.45
+        onClicked: Sys.Appearance.set(key, family)
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: option.selected ? Theme.accentSurface : Theme.raised
+            border.width: option.selected ? 2 : Metrics.hairline
+            border.color: option.selected ? Theme.accent : Theme.separator
+            antialiasing: true
+
+            Behavior on color {
+                Ui.Tint {
+                    duration: Motion.quick
+                }
+            }
+            Behavior on border.color {
+                Ui.Tint {
+                    duration: Motion.quick
+                }
+            }
+        }
+
+        RowLayout {
+            id: optionRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Metrics.s2 + 2
+            spacing: Metrics.s3
+
+            Text {
+                text: option.glyph
+                font.family: option.family
+                font.pixelSize: option.glyphSize
+                font.weight: Font.Medium
+                color: option.selected ? Theme.accent : Theme.text
+                renderType: Text.NativeRendering
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Ui.Label {
+                    Layout.fillWidth: true
+                    text: option.label
+                    role: "callout"
+                    font.weight: option.selected ? Theme.weightMedium : Theme.weightRegular
+                    color: option.selected ? Theme.text : Theme.textSecondary
+                    elide: Text.ElideRight
+                }
+
+                Ui.Label {
+                    text: "Not installed"
+                    role: "caption"
+                    color: Theme.textQuaternary
+                    visible: !option.installed
+                }
+            }
+
+            Ui.Icon {
+                name: "circle-check-filled"
+                size: Metrics.iconSm
+                color: Theme.accent
+                visible: option.selected
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: option.pressed ? Theme.fillPress : option.hovered ? Theme.fillHover : "transparent"
+            antialiasing: true
+
+            Behavior on color {
+                Ui.Tint {}
+            }
+        }
+    }
 
     ColumnLayout {
         id: body
@@ -27,6 +147,12 @@ Ui.Scroll {
                 Layout.leftMargin: Metrics.s3
             }
 
+            FontPreview {
+                family: Sys.Appearance.value("system_font", "")
+                pointSize: Sys.Appearance.value("font_size", 11)
+                sample: "Whereas disregard and contempt for human rights have resulted"
+            }
+
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
@@ -36,97 +162,14 @@ Ui.Scroll {
                 Repeater {
                     model: Catalog.systemFonts
 
-                    Ui.Pressable {
-                        id: fontCard
-
+                    FontOption {
                         required property string modelData
-                        readonly property bool selected: root.systemFont === modelData
-                        readonly property bool installed: Catalog.available(modelData)
 
-                        Layout.fillWidth: true
-                        implicitHeight: fontCol.implicitHeight + Metrics.s2 * 2
-                        radius: Metrics.rCard
-                        showFill: false
-                        pressScale: 0.98
-                        opacity: installed ? 1 : 0.45
-                        onClicked: Sys.Appearance.set("system_font", fontCard.modelData)
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: fontCard.selected ? Theme.accentSurface : Theme.raised
-                            border.width: fontCard.selected ? 2 : Metrics.hairline
-                            border.color: fontCard.selected ? Theme.accent : Theme.separator
-                            antialiasing: true
-
-                            Behavior on color {
-                                Ui.Tint {
-                                    duration: Motion.quick
-                                }
-                            }
-                            Behavior on border.color {
-                                Ui.Tint {
-                                    duration: Motion.quick
-                                }
-                            }
-                        }
-
-                        RowLayout {
-                            id: fontCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: Metrics.s2 + 2
-                            spacing: Metrics.s3
-
-                            Text {
-                                text: "Aa"
-                                font.family: fontCard.modelData
-                                font.pixelSize: 20
-                                font.weight: Font.Medium
-                                color: fontCard.selected ? Theme.accent : Theme.text
-                                renderType: Text.NativeRendering
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-
-                                Ui.Label {
-                                    Layout.fillWidth: true
-                                    text: fontCard.modelData
-                                    role: "callout"
-                                    font.weight: fontCard.selected ? Theme.weightMedium : Theme.weightRegular
-                                    color: fontCard.selected ? Theme.text : Theme.textSecondary
-                                    elide: Text.ElideRight
-                                }
-
-                                Ui.Label {
-                                    text: "Not installed"
-                                    role: "caption"
-                                    color: Theme.textQuaternary
-                                    visible: !fontCard.installed
-                                }
-                            }
-
-                            Ui.Icon {
-                                name: "circle-check-filled"
-                                size: Metrics.iconSm
-                                color: Theme.accent
-                                visible: fontCard.selected
-                            }
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: fontCard.pressed ? Theme.fillPress : fontCard.hovered ? Theme.fillHover : "transparent"
-                            antialiasing: true
-
-                            Behavior on color {
-                                Ui.Tint {}
-                            }
-                        }
+                        key: "system_font"
+                        family: modelData
+                        label: modelData
+                        glyph: "Aa"
+                        glyphSize: 20
                     }
                 }
             }
@@ -219,6 +262,12 @@ Ui.Scroll {
                 Layout.leftMargin: Metrics.s3
             }
 
+            FontPreview {
+                family: Sys.Appearance.value("mono_font", "")
+                pointSize: Sys.Appearance.value("mono_font_size", 11)
+                sample: "somethingHappened :: a -> Maybe (Maybe a)\nsomethingHappened _ = Just Nothing"
+            }
+
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
@@ -228,97 +277,14 @@ Ui.Scroll {
                 Repeater {
                     model: Catalog.monoFonts
 
-                    Ui.Pressable {
-                        id: monoCard
-
+                    FontOption {
                         required property var modelData
-                        readonly property bool selected: root.monoFont === modelData.value
-                        readonly property bool installed: Catalog.available(modelData.value)
 
-                        Layout.fillWidth: true
-                        implicitHeight: monoCol.implicitHeight + Metrics.s2 * 2
-                        radius: Metrics.rCard
-                        showFill: false
-                        pressScale: 0.98
-                        opacity: installed ? 1 : 0.45
-                        onClicked: Sys.Appearance.set("mono_font", monoCard.modelData.value)
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: monoCard.selected ? Theme.accentSurface : Theme.raised
-                            border.width: monoCard.selected ? 2 : Metrics.hairline
-                            border.color: monoCard.selected ? Theme.accent : Theme.separator
-                            antialiasing: true
-
-                            Behavior on color {
-                                Ui.Tint {
-                                    duration: Motion.quick
-                                }
-                            }
-                            Behavior on border.color {
-                                Ui.Tint {
-                                    duration: Motion.quick
-                                }
-                            }
-                        }
-
-                        RowLayout {
-                            id: monoCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: Metrics.s2 + 2
-                            spacing: Metrics.s3
-
-                            Text {
-                                text: "01"
-                                font.family: monoCard.modelData.value
-                                font.pixelSize: 18
-                                font.weight: Font.Medium
-                                color: monoCard.selected ? Theme.accent : Theme.text
-                                renderType: Text.NativeRendering
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-
-                                Ui.Label {
-                                    Layout.fillWidth: true
-                                    text: monoCard.modelData.label
-                                    role: "callout"
-                                    font.weight: monoCard.selected ? Theme.weightMedium : Theme.weightRegular
-                                    color: monoCard.selected ? Theme.text : Theme.textSecondary
-                                    elide: Text.ElideRight
-                                }
-
-                                Ui.Label {
-                                    text: "Not installed"
-                                    role: "caption"
-                                    color: Theme.textQuaternary
-                                    visible: !monoCard.installed
-                                }
-                            }
-
-                            Ui.Icon {
-                                name: "circle-check-filled"
-                                size: Metrics.iconSm
-                                color: Theme.accent
-                                visible: monoCard.selected
-                            }
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: monoCard.pressed ? Theme.fillPress : monoCard.hovered ? Theme.fillHover : "transparent"
-                            antialiasing: true
-
-                            Behavior on color {
-                                Ui.Tint {}
-                            }
-                        }
+                        key: "mono_font"
+                        family: modelData.value
+                        label: modelData.label
+                        glyph: "01"
+                        glyphSize: 18
                     }
                 }
             }
