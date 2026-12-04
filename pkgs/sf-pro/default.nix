@@ -2,12 +2,12 @@
 
 stdenvNoCC.mkDerivation {
   pname = "sf-pro";
-  version = "2026-11-04";
+  version = "2026-12-03";
 
   # Apple rotates these bytes: refresh version and hash together, and re-check the layout with `7z l`.
   src = fetchurl {
     url = "https://devimages-cdn.apple.com/design/resources/download/SF-Pro.dmg";
-    hash = "sha256-sn/mYi8fqWpwfHPcpmZtQ5w1sxLVsdR+DimA5hjrSyg=";
+    hash = "sha256-CtitFyghLPSBIGyYseX4r+bo2XPhTRw30SXW5Uma1u0=";
   };
 
   nativeBuildInputs = [

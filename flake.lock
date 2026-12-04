@@ -60,11 +60,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796245515,
-        "narHash": "sha256-x/QG0IwCt564L5Uv1jqJq0tNrfbgZkHAdbQyeIxaRXg=",
+        "lastModified": 1796350708,
+        "narHash": "sha256-voOxcQ4YQ8I4q8Q6i1Il0tyTjqz9IycEApGDaOtYOB4=",
         "owner": "lambda-symbolics",
         "repo": "autolith",
-        "rev": "4473a49274473188f543b73af9b8aa713ad0b936",
+        "rev": "2125f759bbbdd51de28ced4cdba6bbd333c6a297",
         "type": "github"
       },
       "original": {
@@ -147,11 +147,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796230872,
-        "narHash": "sha256-9a7gXi6n3D0sDrTLAxe7nPuGnORAJLEUD5RdYAnQaIs=",
+        "lastModified": 1796309565,
+        "narHash": "sha256-iWVYnOfaPAyAwOsmObU2mZxdvAm70yruQ+hnThl5syw=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "143473a3f5ea6e53c3b3160ea2fa1bf0d57c2440",
+        "rev": "782454e2b534532bf0dfbd23227cd9c98a7a7f28",
         "type": "github"
       },
       "original": {
@@ -516,11 +516,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1795290150,
-        "narHash": "sha256-ydkvMFoTmbPCrHXlT59QrXczJHdRRs44Sv95+//8z7A=",
+        "lastModified": 1795819440,
+        "narHash": "sha256-7Sllp5cF+aEPrlgJaTvyWSHaKNqGbP+hYLWZ7SPKFIA=",
         "ref": "refs/heads/main",
-        "rev": "60b4ec91c371da4bc0b43533876862ea68123468",
-        "revCount": 1281,
+        "rev": "ff4aa41ee474390565f8d3dbb86a058d93e8ec57",
+        "revCount": 1480,
         "type": "git",
         "url": "file:///home/kevin/repos/moneymachine"
       },
@@ -547,11 +547,11 @@
     },
     "nixpkgs-claude": {
       "locked": {
-        "lastModified": 1796244053,
-        "narHash": "sha256-mtRShcywSPRQwMH4pmin//C8KRE88u9dnEMnDS4JKF0=",
+        "lastModified": 1796356362,
+        "narHash": "sha256-RepCg1Nv66EGs3ridyCUyCp9qgbymw5mXy2YrWnjjWI=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "ed2d48ee007ba2a0a3a156965f2ee9eb277a028e",
+        "rev": "035138f3c0d775f6373727ac978da9994009d79b",
         "type": "github"
       },
       "original": {
@@ -600,11 +600,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796245585,
-        "narHash": "sha256-IVtxjioJxrOWxxVpQSVJ++1/LQTN3yKVyRtlHf69faU=",
+        "lastModified": 1796246871,
+        "narHash": "sha256-8OZvLsMlPrvcNdjzZZDjH9VOWb7DBGUexEAhFhpPN0s=",
         "owner": "t4t5",
         "repo": "owly",
-        "rev": "4ad6e8fe37ece7f3bb03ada616a6a35ec65893e1",
+        "rev": "9d4b0fe23ba0625922eb500115093a0d738da749",
         "type": "github"
       },
       "original": {

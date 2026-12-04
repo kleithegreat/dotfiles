@@ -7,13 +7,13 @@
 
 hyprlandPlugins.mkHyprlandPlugin {
   pluginName = "hyprexpo";
-  version = "0.57.2-unstable-2026-11-10";
+  version = "0.57.2-unstable-2026-12-03";
 
   src = fetchFromGitHub {
     owner = "sandwichfarm";
     repo = "hyprexpo";
-    rev = "f538f62e17c167eeb2a513998c9c92a648ea30dc";
-    hash = "sha256-6RHapQW788rBE2DlNFmfClYZLX65ugr4bT/HV9SJbIc=";
+    rev = "2b175fc395b60a07f31bba45af8fabe9c445b28d";
+    hash = "sha256-0j9MgnDeVgfPe0BhgnCdF1PSFhoqk559c2pMOM0GSJY=";
   };
 
   inherit (hyprland) nativeBuildInputs;
