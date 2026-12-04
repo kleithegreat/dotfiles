@@ -4,10 +4,8 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     // One enrollment card serves both; only one can run at a time.
     readonly property bool faceShown: Sys.Face.phase !== ""
@@ -52,14 +50,9 @@ Ui.Scroll {
             Sys.Face.refresh();
     }
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
-
-        Ui.Card {
-            Layout.fillWidth: true
-            implicitHeight: enrollment.implicitHeight + Metrics.s5 * 2
+    Ui.Card {
+        Layout.fillWidth: true
+        implicitHeight: enrollment.implicitHeight + Metrics.s5 * 2
             visible: root.phase !== ""
 
             ColumnLayout {
@@ -203,7 +196,6 @@ Ui.Scroll {
                     }
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         icon: "face-id"
                         iconColor: Theme.accent
                         title: face.modelData.label
@@ -227,7 +219,6 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "face-id"
                 title: Sys.Face.models.length > 0 ? "Add another look" : "Add your face"
                 interactive: false
@@ -264,7 +255,6 @@ Ui.Scroll {
                     }
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         icon: "fingerprint"
                         iconColor: finger.present ? Theme.accent : Theme.textSecondary
                         title: finger.modelData.label
@@ -282,5 +272,4 @@ Ui.Scroll {
                 }
             }
         }
-    }
 }

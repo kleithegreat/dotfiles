@@ -67,14 +67,95 @@ let
 in
 {
   imports = [
-    ./physical-host.nix
-    ./qt.nix
     ./users.nix
     ./services.nix
     inputs.owly.nixosModules.default
   ];
 
+  # ── Boot & kernel ────────────────────────────────────────────
   boot.tmp.useTmpfs = true;
+  boot.kernelParams = [
+    "vt.global_cursor_default=0"
+    "mitigations=off"
+    "transparent_hugepage=madvise"
+  ];
+  boot.kernelModules = [
+    "kvm-intel"
+    "ntsync" # ableton-wine's Wine requires /dev/ntsync
+    # The sysctls below would autoload these behind every pending driver probe.
+    "tcp_bbr"
+    "sch_fq"
+  ];
+  boot.loader.grub = {
+    enable = true;
+    efiSupport = true;
+    device = "nodev";
+    useOSProber = false; # other EFI installs are chainloaded explicitly below, never discovered
+    extraEntries = ''
+      menuentry "Windows Boot Manager" {
+        search --set=root --file /EFI/Microsoft/Boot/bootmgfw.efi
+        chainloader /EFI/Microsoft/Boot/bootmgfw.efi
+      }
+      menuentry "UEFI Firmware Settings" {
+        fwsetup
+      }
+    '';
+  };
+  boot.loader.efi = {
+    canTouchEfiVariables = true;
+    efiSysMountPoint = "/boot/efi";
+  };
+  # Every root is plain ext4: stage 1 carries no TPM2, FIDO2, LVM or bcache stack.
+  boot.initrd.systemd.tpm2.enable = false;
+  boot.initrd.systemd.fido2.enable = false;
+  services.lvm.enable = false;
+  boot.bcache.enable = false;
+  boot.kernel.sysctl = {
+    "kernel.sched_autogroup_enabled" = 1;
+    "net.core.default_qdisc" = "fq";
+    "net.ipv4.tcp_congestion_control" = "bbr";
+    # zram-only swap: swapping is cheaper than dropping page cache.
+    "vm.swappiness" = 180;
+  };
+  fileSystems."/".fsType = "ext4";
+  fileSystems."/boot/efi" = {
+    fsType = "vfat";
+    options = [ "fmask=0077" "dmask=0077" "noauto" "x-systemd.automount" ];
+  };
+  zramSwap = {
+    enable = true;
+    memoryPercent = 100;
+  };
+
+  systemd.services.mglru-tuning = {
+    description = "Apply physical-host MGLRU tuning";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = /* bash */ ''
+      if [ -w /sys/kernel/mm/lru_gen/enabled ]; then
+        printf 'y' > /sys/kernel/mm/lru_gen/enabled
+      fi
+
+      if [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ]; then
+        printf '1000' > /sys/kernel/mm/lru_gen/min_ttl_ms
+      fi
+    '';
+  };
+
+  systemd.services.kernel-oom-notifier = {
+    description = "Notify the desktop session about kernel OOM kills";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "systemd-journald.service" ];
+    serviceConfig = {
+      ExecStart = lib.getExe pkgs.kernel-oom-notifier;
+      Restart = "always";
+      RestartSec = "2s";
+    };
+  };
 
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" "pipe-operators" ];
@@ -82,6 +163,7 @@ in
     trusted-users = [ "root" "@wheel" ];
     system-features = lib.mkIf pkgs.optimize.enabled (lib.mkAfter [ pkgs.optimize.hostFeature ]);
     auto-optimise-store = true;
+    max-jobs = 2;
     # autolith's binary cache; it re-serves its crane build inputs under nix-community's signature.
     substituters = [ "https://symbolics.cachix.org" ];
     trusted-public-keys = [
@@ -89,6 +171,15 @@ in
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
     ];
   };
+  # Off the tmpfs /tmp, where CUDA builds OOM; no age, since survivors are `--keep-failed` trees.
+  systemd.services.nix-daemon.environment.TMPDIR = "/var/tmp/nix-daemon";
+  # Builders inherit the score, so the kernel and oomd kill builds before the session.
+  systemd.services.nix-daemon.serviceConfig = {
+    OOMScoreAdjust = 1000;
+    ManagedOOMMemoryPressure = "kill";
+    ManagedOOMMemoryPressureLimit = "50%";
+  };
+  systemd.tmpfiles.rules = [ "d /var/tmp/nix-daemon 0755 root root -" ];
   nix.gc = {
     automatic = true;
     dates = "weekly";
@@ -109,9 +200,52 @@ in
   nixpkgs.config.cudaCapabilities = [ "8.6" ];
 
   networking.hostName = host.name;
+  networking.useDHCP = lib.mkDefault true;
   networking.networkmanager.enable = true;
   # iwlwifi powersave measured 30% loss and up to 1.2s RTT to the first hop on an idle link.
   networking.networkmanager.wifi.powersave = false;
+
+  hardware.enableRedistributableFirmware = true;
+  hardware.graphics.enable = true;
+  hardware.i2c.enable = true;
+  # The tray process is owned by Hyprland autostart, not `userService`.
+  programs.solaar.enable = true;
+  hardware.cpu.intel.updateMicrocode =
+    lib.mkDefault config.hardware.enableRedistributableFirmware;
+
+  # What Mission Center's inert "Run Additional Setup" would install; see docs/nix.md.
+  security.wrappers.nethogs = {
+    owner = "root";
+    group = "root";
+    capabilities = "cap_net_admin,cap_net_raw,cap_dac_read_search,cap_sys_ptrace+ep";
+    source = lib.getExe pkgs.nethogs;
+  };
+
+  # Re-opens energy_uj, which the kernel closed against PLATYPUS.
+  services.udev.extraRules = /* udev */ ''
+    SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", RUN+="${lib.getExe' pkgs.coreutils "chmod"} a+r /sys%p/energy_uj"
+  '';
+
+  programs.steam = {
+    enable = true;
+    remotePlay.openFirewall = true;
+    localNetworkGameTransfers.openFirewall = true;
+    extest.enable = true;
+  };
+
+  # ── Qt ───────────────────────────────────────────────────────
+  # KDE's platform theme makes kdeglobals the one input every Qt app reads (docs/theming.md).
+  qt = {
+    enable = true;
+    platformTheme = "kde";
+  };
+  environment.pathsToLink = [ "/share/union" ];
+  environment.variables = {
+    # Union picks its Plasma platform plugin only on a KDE session.
+    UNION_FORCE_PLATFORM = "plasma";
+    # Its cache is validated by mtime, and every store mtime is equal.
+    UNION_DISABLE_STYLE_CACHE = "1";
+  };
 
   # ── Hyprland ─────────────────────────────────────────────────
   programs.hyprland = {
@@ -194,7 +328,7 @@ in
 
   documentation.dev.enable = true;
 
-  # Static on purpose; only the time zone is per host.
+  time.timeZone = "America/New_York";
   i18n.defaultLocale = "en_US.UTF-8";
 
   environment.systemPackages = with pkgs; [
@@ -204,6 +338,7 @@ in
     cifs-utils
     ntfs3g
     dosfstools
+    kdePackages.union
   ];
 
   system.stateVersion = "25.05";

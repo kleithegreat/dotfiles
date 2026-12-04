@@ -2,13 +2,15 @@
 //! dim while dimmed is a no-op (the original level is preserved); restore
 //! cancels an in-flight ramp before restoring.
 
-use crate::{brightness, daemon::server::Events};
+use crate::{
+    brightness,
+    daemon::{lock_mutex, server::Events},
+};
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    io,
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -44,33 +46,34 @@ impl BrightnessController {
     }
 
     pub fn set(&self, device: Option<&str>, percent: u16) -> crate::Result<Value> {
-        self.inner.abort_dim.store(true, Ordering::Relaxed);
-        let key = brightness::resolve_device_key(device)?;
-        let device_status = {
-            let mut saved = self.lock_op()?;
-            saved.remove(&key);
-            brightness::set_core(device, percent)?
-        };
-        self.publish(&device_status, false);
-        Ok(serde_json::json!({ "devices": [device_status] }))
+        self.apply(device, false, || brightness::set_core(device, percent))
     }
 
     pub fn step(&self, device: Option<&str>, direction: f64) -> crate::Result<Value> {
+        self.apply(device, true, || brightness::step_core(device, direction))
+    }
+
+    fn apply(
+        &self,
+        device: Option<&str>,
+        osd: bool,
+        op: impl FnOnce() -> crate::Result<Value>,
+    ) -> crate::Result<Value> {
         self.inner.abort_dim.store(true, Ordering::Relaxed);
         let key = brightness::resolve_device_key(device)?;
         let device_status = {
-            let mut saved = self.lock_op()?;
+            let mut saved = lock_mutex(&self.inner.op, "brightness controller")?;
             saved.remove(&key);
-            brightness::step_core(device, direction)?
+            op()?
         };
-        self.publish(&device_status, true);
+        self.publish(&device_status, osd);
         Ok(serde_json::json!({ "devices": [device_status] }))
     }
 
     pub fn dim(&self, device: Option<&str>) -> crate::Result<Value> {
         let key = brightness::resolve_device_key(device)?;
 
-        let mut saved = self.lock_op()?;
+        let mut saved = lock_mutex(&self.inner.op, "brightness controller")?;
         // Cleared only under the lock: before it, this would cancel a restore's abort of the running ramp.
         self.inner.abort_dim.store(false, Ordering::Relaxed);
         if saved.contains_key(&key) {
@@ -87,7 +90,7 @@ impl BrightnessController {
         let key = brightness::resolve_device_key(device)?;
 
         let restored = {
-            let mut saved = self.lock_op()?;
+            let mut saved = lock_mutex(&self.inner.op, "brightness controller")?;
             match saved.remove(&key) {
                 Some(level) => Some(brightness::restore_saved(&level)?),
                 // Nothing saved: restore is idempotent, not an error.
@@ -106,12 +109,5 @@ impl BrightnessController {
             "brightness.changed",
             serde_json::json!({ "devices": [device_status], "osd": osd }),
         );
-    }
-
-    fn lock_op(&self) -> crate::Result<MutexGuard<'_, Saved>> {
-        self.inner
-            .op
-            .lock()
-            .map_err(|_| io::Error::other("brightness controller lock poisoned").into())
     }
 }

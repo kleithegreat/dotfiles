@@ -4,10 +4,8 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     // "day" | "week"
     property string scope: "day"
@@ -108,15 +106,9 @@ Ui.Scroll {
         return Qt.formatDate(d, "MMM d");
     }
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
-
-        // ── Summary & Weekly Chart ─────────────────────────────────────────
-        Ui.Card {
-            Layout.fillWidth: true
-            implicitHeight: summaryCol.implicitHeight + Metrics.s4 * 2
+    Ui.Card {
+        Layout.fillWidth: true
+        implicitHeight: summaryCol.implicitHeight + Metrics.s4 * 2
 
             ColumnLayout {
                 id: summaryCol
@@ -204,7 +196,6 @@ Ui.Scroll {
                     Layout.fillWidth: true
                     implicitHeight: 148
                     interactive: true
-                    selectedIndex: root.scope === "day" ? root.activeDayIndex : -1
                     values: Sys.FocusTime.week.map(entry => (entry?.total ?? 0) / root.peakSeconds)
                     tints: Sys.FocusTime.week.map((entry, idx) => {
                         if (root.scope === "week")
@@ -235,66 +226,33 @@ Ui.Scroll {
                     Layout.fillWidth: true
                     spacing: Metrics.s4
 
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
+                    Repeater {
+                        model: [
+                            { label: "Daily average", text: Sys.FocusTime.format(Sys.FocusTime.average), accent: false, shown: true },
+                            { label: "Yesterday", text: Sys.FocusTime.format(Sys.FocusTime.yesterday), accent: false, shown: true },
+                            { label: "This week", text: Sys.FocusTime.format(Sys.FocusTime.weekTotal), accent: false, shown: true },
+                            { label: "Active now", text: Sys.FocusTime.current, accent: true, shown: Sys.FocusTime.current !== "" }
+                        ]
 
-                        Ui.Label {
-                            text: Sys.FocusTime.format(Sys.FocusTime.average)
-                            role: "headline"
-                            numeric: true
-                        }
-                        Ui.Label {
-                            text: "Daily average"
-                            role: "caption"
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-
-                        Ui.Label {
-                            text: Sys.FocusTime.format(Sys.FocusTime.yesterday)
-                            role: "headline"
-                            numeric: true
-                        }
-                        Ui.Label {
-                            text: "Yesterday"
-                            role: "caption"
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-
-                        Ui.Label {
-                            text: Sys.FocusTime.format(Sys.FocusTime.weekTotal)
-                            role: "headline"
-                            numeric: true
-                        }
-                        Ui.Label {
-                            text: "This week"
-                            role: "caption"
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-                        visible: Sys.FocusTime.current !== ""
-
-                        Ui.Label {
-                            text: Sys.FocusTime.current
-                            role: "headline"
-                            color: Theme.accent
-                            elide: Text.ElideRight
+                        ColumnLayout {
+                            id: statCol
+                            required property var modelData
                             Layout.fillWidth: true
-                        }
-                        Ui.Label {
-                            text: "Active now"
-                            role: "caption"
+                            spacing: 1
+                            visible: statCol.modelData.shown
+
+                            Ui.Label {
+                                Layout.fillWidth: true
+                                text: statCol.modelData.text
+                                role: "headline"
+                                color: statCol.modelData.accent ? Theme.accent : Theme.text
+                                numeric: !statCol.modelData.accent
+                                elide: Text.ElideRight
+                            }
+                            Ui.Label {
+                                text: statCol.modelData.label
+                                role: "caption"
+                            }
                         }
                     }
                 }
@@ -428,7 +386,6 @@ Ui.Scroll {
                     }
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         leading: Component {
                             Ui.AppIcon {
                                 iconName: appRow.entry?.icon ?? ""
@@ -461,7 +418,6 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 visible: root.activeApps.length === 0
                 title: "No activity recorded"
                 interactive: false
@@ -473,11 +429,9 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 visible: root.activeApps.length > 6
                 title: root.showAllApps ? "Show less" : "Show all (" + root.activeApps.length + ")"
                 onClicked: root.showAllApps = !root.showAllApps
             }
         }
-    }
 }

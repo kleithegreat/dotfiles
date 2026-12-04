@@ -18,10 +18,6 @@ pub const TARGET: Target = Target::standalone(
 )
 .comment("--");
 
-fn bool_word(value: bool) -> &'static str {
-    if value { "true" } else { "false" }
-}
-
 pub fn generate(_colors: &ColorScheme, state: &ThemeState) -> crate::Result<String> {
     Ok(format!(
         concat!(
@@ -40,9 +36,9 @@ pub fn generate(_colors: &ColorScheme, state: &ThemeState) -> crate::Result<Stri
         state.hypr_gaps_out,
         state.hypr_border_size,
         state.hypr_rounding,
-        bool_word(state.hypr_blur_enabled),
+        state.hypr_blur_enabled,
         state.hypr_blur_size,
         state.hypr_blur_passes,
-        bool_word(state.hypr_animations_enabled),
+        state.hypr_animations_enabled,
     ))
 }

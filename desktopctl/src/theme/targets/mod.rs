@@ -29,6 +29,20 @@ pub(crate) mod zsh;
 
 use crate::theme::schema::{ColorScheme, ThemeState};
 
+pub(crate) fn title_case_kebab(name: &str) -> String {
+    name.split('-')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub type GenerateFn = fn(&ColorScheme, &ThemeState) -> crate::Result<String>;
 pub type HookFn = fn(&ColorScheme, &ThemeState) -> crate::Result<()>;
 
@@ -174,20 +188,11 @@ pub const TARGETS: &[Target] = &[
 pub(crate) mod testsupport {
     use crate::test_support::repo_root;
     use crate::theme::schema::{ColorScheme, ThemeState};
-    use std::fs;
 
     /// Every scheme shipped in `styling/colors`, discovered from disk.
     pub fn repo_schemes() -> Vec<String> {
-        let mut names = fs::read_dir(repo_root().join("styling/colors"))
-            .expect("colors dir")
-            .filter_map(|entry| {
-                let path = entry.ok()?.path();
-                if path.extension()? != "json" {
-                    return None;
-                }
-                Some(path.file_stem()?.to_str()?.to_owned())
-            })
-            .collect::<Vec<_>>();
+        let mut names = crate::theme::json_file_stems_by_filename(&repo_root().join("styling/colors"))
+            .expect("colors dir");
         names.sort();
         assert!(!names.is_empty(), "expected scheme files in styling/colors");
         names
@@ -198,84 +203,12 @@ pub(crate) mod testsupport {
             .expect("repo color scheme should deserialize")
     }
 
-    pub fn dummy_colors() -> ColorScheme {
-        serde_json::from_value(serde_json::json!({
-            "family": "gruvbox",
-            "variant": "dark",
-            "appearance": "dark",
-            "app_themes": {
-                "bat": "gruvbox-dark",
-                "ktexteditor": "gruvbox Dark",
-                "snappy_switcher": "gruvbox-dark.ini",
-                "vicinae": "gruvbox-dark",
-                "vscode": {
-                    "name": "Gruvbox Dark Medium",
-                    "extension_id": "jdinhlife.gruvbox"
-                },
-                "zed": { "name": "Gruvbox Dark" }
-            },
-            "colors": {
-                "bg": "#000000",
-                "bg_dim": "#010101",
-                "bg1": "#020202",
-                "bg2": "#030303",
-                "bg3": "#040404",
-                "fg": "#f0f0f0",
-                "comment": "#888888",
-                "red": "#ff0000",
-                "green": "#00ff00",
-                "yellow": "#ffff00",
-                "blue": "#0000ff",
-                "purple": "#ff00ff",
-                "cyan": "#00ffff",
-                "orange": "#ff8800",
-                "accent": "#3366ff",
-                "red_bright": "#ff1111",
-                "green_bright": "#11ff11",
-                "yellow_bright": "#ffff11",
-                "blue_bright": "#1111ff",
-                "purple_bright": "#ff11ff",
-                "cyan_bright": "#11ffff",
-                "orange_bright": "#ff9911"
-            }
-        }))
-        .expect("valid dummy colors")
-    }
-
     pub fn dummy_state() -> ThemeState {
-        ThemeState {
-            color_scheme: "gruvbox-dark".to_owned(),
-            wallpaper: "/tmp/wallpaper.png".to_owned(),
-            filter_wallpaper: false,
-            system_font: "Overpass".to_owned(),
-            mono_font: "JetBrains Mono Nerd Font".to_owned(),
-            icon_theme: "Neuwaita".to_owned(),
-            cursor_theme: "BreezeX-RosePine-Linux".to_owned(),
-            cursor_size: 24,
-            font_size: 11,
-            quickshell_font_size_offset: 0,
-            gtk_font_size_offset: 0,
-            qt_font_size_offset: 0,
-            mono_font_size: 11,
-            alacritty_mono_font_size_offset: 0,
-            ghostty_mono_font_size_offset: 0,
-            gtk_mono_font_size_offset: 0,
-            neovide_mono_font_size_offset: 0,
-            qt_mono_font_size_offset: 0,
-            vscode_mono_font_size_offset: 3,
-            zed_mono_font_size_offset: 4,
-            dark_hint: false,
-            hypr_gaps_in: 4,
-            hypr_gaps_out: 6,
-            hypr_border_size: 2,
-            hypr_rounding: 8,
-            hypr_blur_enabled: true,
-            hypr_blur_size: 8,
-            hypr_blur_passes: 2,
-            hypr_animations_enabled: true,
-            mono_font_metrics: None,
-            extra: Default::default(),
-        }
+        let root = repo_root();
+        let mut state = ThemeState::load_seed(&root.join("styling"), &root.join("wallpapers"))
+            .expect("committed state seed loads");
+        state.wallpaper = "/tmp/wallpaper.png".to_owned();
+        state
     }
 }
 

@@ -56,6 +56,21 @@ where
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+fn split_command<I, S>(command: I) -> crate::Result<Vec<std::ffi::OsString>>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let args: Vec<_> = command
+        .into_iter()
+        .map(|arg| arg.as_ref().to_os_string())
+        .collect();
+    if args.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty command").into());
+    }
+    Ok(args)
+}
+
 pub(crate) fn run_with_env<I, S, E, K, V>(command: I, env_vars: E) -> crate::Result<Output>
 where
     I: IntoIterator<Item = S>,
@@ -64,13 +79,8 @@ where
     K: AsRef<OsStr>,
     V: AsRef<OsStr>,
 {
-    let args: Vec<_> = command
-        .into_iter()
-        .map(|arg| arg.as_ref().to_os_string())
-        .collect();
-    let Some((program, rest)) = args.split_first() else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty command").into());
-    };
+    let args = split_command(command)?;
+    let (program, rest) = (&args[0], &args[1..]);
 
     let mut proc_cmd = Command::new(program);
     proc_cmd.args(rest);
@@ -131,13 +141,8 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let args: Vec<_> = command
-        .into_iter()
-        .map(|arg| arg.as_ref().to_os_string())
-        .collect();
-    let Some((program, rest)) = args.split_first() else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty command").into());
-    };
+    let args = split_command(command)?;
+    let (program, rest) = (&args[0], &args[1..]);
 
     let name = PathBuf::from(program)
         .file_name()

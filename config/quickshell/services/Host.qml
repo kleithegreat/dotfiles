@@ -35,17 +35,10 @@ QtObject {
         onExited: code => root.heater = code === 0
     }
 
-    readonly property Process _touchpad: Process {
+    readonly property JsonCommand _touchpad: JsonCommand {
         running: true
         command: ["hyprctl", "devices", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.touchpad = JSON.parse(this.text).mice.some(device => /touchpad|trackpad/i.test(device.name));
-                } catch (e) {
-                }
-            }
-        }
+        onParsed: data => root.touchpad = data.mice.some(device => /touchpad|trackpad/i.test(device.name))
     }
 
     readonly property Process _fingerprint: Process {

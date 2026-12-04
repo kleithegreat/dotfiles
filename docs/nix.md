@@ -2,15 +2,15 @@
 
 ## Intent
 
-- One flake, one `nixosConfigurations.<host>` per machine. `lib.systems.nixosHost`
-  is plumbing only (module stack, `host` facts, Home Manager) and never hides
-  host policy, hardware or package choice. Modules gate on host facts
-  (`host.isPhysical`, `host.hyprland.*`), never on host names.
+- One flake, one `nixosConfigurations.<host>` per machine. `nixosHost` in
+  `flake.nix` is plumbing only (module stack, `host` facts, Home Manager) and
+  never hides host policy, hardware or package choice. Modules gate on host
+  facts (`host.nativeOptimizations`, `host.name`).
 - Layers: `system/` shared privileged policy; `hosts/<name>/` hardware and
   host-only overrides; `home/` user packages and session glue; `config/`
   app config Home Manager deploys on rebuild; `styling/` theming data
   desktopctl deploys on theme apply ([[theming]]) — a file desktopctl merges
-  lives in `styling/bases`, never `config/`; `lib/` helpers merged into `lib`.
+  lives in `styling/bases`, never `config/`.
 - `xdg.configFile` deploys static files only, never generated theme outputs,
   which must stay writable outside the store. Trees are linked file by file so
   generated siblings can sit beside them.
@@ -145,6 +145,6 @@ There are no LE9-style `vm.*` knobs to find. Don't lower `vm.swappiness` from
 ### Mission Center's "Run Additional Setup" is a dead end
 `Error executing /tmp/missioncenter-magpie-setup: No such file` means its
 `#!/bin/bash` is missing, not the script — and every line of it is inert on
-NixOS anyway. `system/physical-host.nix` installs its two effects declaratively.
+NixOS anyway. `system/configuration.nix` installs its two effects declaratively.
 The powercap rule re-opens `energy_uj`, a known side channel (PLATYPUS,
 CVE-2020-8694); weigh that before copying it.

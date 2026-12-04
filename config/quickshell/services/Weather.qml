@@ -64,7 +64,7 @@ QtObject {
         loading = true;
         error = "";
         if (!_located || force || dayChanged)
-            sun.running = true;
+            sun.trigger();
         else
             _fetch();
     }
@@ -81,76 +81,64 @@ QtObject {
         const url = "https://api.open-meteo.com/v1/forecast" + "?latitude=" + _latitude.toFixed(4) + "&longitude=" + _longitude.toFixed(4) + "&current=temperature_2m,is_day,weather_code" + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" + "&forecast_days=1&timezone=auto" + (imperial ? "&temperature_unit=fahrenheit" : "");
 
         forecast.command = ["curl", "--fail", "--silent", "--show-error", "--connect-timeout", "4", "--max-time", "8", url];
-        forecast.running = true;
+        forecast.trigger();
     }
 
     // Slow on a cold geolocation lookup, so first open only, never startup.
-    readonly property Process _sun: Process {
+    readonly property JsonCommand _sun: JsonCommand {
         id: sun
         command: ["desktopctl", "sun", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const data = JSON.parse(this.text);
-                    if (data.place)
-                        root.place = String(data.place);
-                    if (data.location && typeof data.location.latitude === "number" && typeof data.location.longitude === "number") {
-                        root._latitude = data.location.latitude;
-                        root._longitude = data.location.longitude;
-                        root._located = true;
-                    }
-                    if (data.sunset) {
-                        const when = new Date(data.sunset);
-                        root.sunset = isNaN(when.getTime()) ? "--:--" : Qt.formatDateTime(when, "HH:mm");
-                    } else {
-                        root.sunset = "--:--";
-                    }
-                    root._sunDay = Qt.formatDate(new Date(), "yyyy-MM-dd");
-                } catch (e) {
-                }
-                root._fetch();
+        onParsed: data => {
+            if (data.place)
+                root.place = String(data.place);
+            if (data.location && typeof data.location.latitude === "number" && typeof data.location.longitude === "number") {
+                root._latitude = data.location.latitude;
+                root._longitude = data.location.longitude;
+                root._located = true;
             }
+            if (data.sunset) {
+                const when = new Date(data.sunset);
+                root.sunset = isNaN(when.getTime()) ? "--:--" : Qt.formatDateTime(when, "HH:mm");
+            } else {
+                root.sunset = "--:--";
+            }
+            root._sunDay = Qt.formatDate(new Date(), "yyyy-MM-dd");
+            root._fetch();
         }
-        onExited: code => {
-            if (code !== 0) {
-                if (root._located) {
-                    root._fetch();
-                } else {
-                    root.loading = false;
-                    root.error = "Location unavailable";
-                }
+        onFailed: {
+            if (root._located) {
+                root._fetch();
+            } else {
+                root.loading = false;
+                root.error = "Location unavailable";
             }
         }
     }
 
-    readonly property Process _forecast: Process {
+    readonly property JsonCommand _forecast: JsonCommand {
         id: forecast
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.loading = false;
-                try {
-                    const data = JSON.parse(this.text);
-                    const now = data.current;
-                    const day = data.daily;
+        onParsed: data => {
+            root.loading = false;
+            try {
+                const now = data.current;
+                const day = data.daily;
 
-                    root.temperature = now.temperature_2m;
-                    root.code = now.weather_code;
-                    root.daylight = now.is_day === 1;
-                    root.high = day.temperature_2m_max[0];
-                    root.low = day.temperature_2m_min[0];
-                    root.rainChance = day.precipitation_probability_max[0] || 0;
-                    root._fetchedAt = Date.now();
-                    root.ready = true;
-                    root.error = "";
-                } catch (e) {
-                    root.error = "Forecast unavailable";
-                }
+                root.temperature = now.temperature_2m;
+                root.code = now.weather_code;
+                root.daylight = now.is_day === 1;
+                root.high = day.temperature_2m_max[0];
+                root.low = day.temperature_2m_min[0];
+                root.rainChance = day.precipitation_probability_max[0] || 0;
+                root._fetchedAt = Date.now();
+                root.ready = true;
+                root.error = "";
+            } catch (e) {
+                root.error = "Forecast unavailable";
             }
         }
-        onExited: code => {
+        onFailed: {
             root.loading = false;
-            if (code !== 0)
-                root.error = "Forecast unavailable";
+            root.error = "Forecast unavailable";
         }
     }
 }

@@ -7,14 +7,12 @@ import qs.ui as Ui
 BarItem {
     id: root
 
-    required property ShellState state
-
-    readonly property bool open: state.isOpen("tray")
+    readonly property bool open: shell !== null && shell.isOpen("tray")
 
     visible: SystemTray.items.values.length > 0
     contentWidth: Metrics.iconSm
+    surface: "tray"
     hint: SystemTray.items.values.length + " tray items"
-    onActivated: anchor => root.state.open("tray", anchor)
 
     Ui.Icon {
         anchors.centerIn: parent

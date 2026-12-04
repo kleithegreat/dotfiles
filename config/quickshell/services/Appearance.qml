@@ -91,8 +91,14 @@ QtObject {
     }
 
     function refresh() {
-        if (!status.running)
-            status.running = true;
+        status.trigger();
+    }
+
+    function _previewMap(list) {
+        const map = {};
+        for (let i = 0; i < list.length; i++)
+            map[list[i].name] = list[i].previews || [];
+        return map;
     }
 
     function reloadCatalogs() {
@@ -131,17 +137,10 @@ QtObject {
         }
     }
 
-    readonly property Process _status: Process {
+    readonly property JsonCommand _status: JsonCommand {
         id: status
         command: ["desktopctl", "theme", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root._ingestState(JSON.parse(this.text));
-                } catch (e) {
-                }
-            }
-        }
+        onParsed: data => root._ingestState(data)
     }
 
     readonly property Process _schemeList: Process {
@@ -161,53 +160,24 @@ QtObject {
     }
 
     // JSON carries the cached preview; plain text would make the picker decode originals.
-    readonly property Process _wallpaperList: Process {
+    readonly property JsonCommand _wallpaperList: JsonCommand {
         id: wallpaperList
         command: ["desktopctl", "theme", "list-wallpapers", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.wallpapers = JSON.parse(this.text);
-                } catch (error) {
-                    root.wallpapers = [];
-                }
-            }
-        }
+        onParsed: data => root.wallpapers = data
+        onFailed: root.wallpapers = []
     }
 
-    readonly property Process _cursorList: Process {
+    readonly property JsonCommand _cursorList: JsonCommand {
         id: cursorList
         command: ["desktopctl", "theme", "list-cursors", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const list = JSON.parse(this.text);
-                    const map = {};
-                    for (let i = 0; i < list.length; i++)
-                        map[list[i].name] = list[i].previews || [];
-                    root.cursorPreviews = map;
-                } catch (error) {
-                    root.cursorPreviews = ({});
-                }
-            }
-        }
+        onParsed: data => root.cursorPreviews = root._previewMap(data)
+        onFailed: root.cursorPreviews = ({})
     }
 
-    readonly property Process _iconList: Process {
+    readonly property JsonCommand _iconList: JsonCommand {
         id: iconList
         command: ["desktopctl", "theme", "list-icons", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const list = JSON.parse(this.text);
-                    const map = {};
-                    for (let i = 0; i < list.length; i++)
-                        map[list[i].name] = list[i].previews || [];
-                    root.iconPreviews = map;
-                } catch (error) {
-                    root.iconPreviews = ({});
-                }
-            }
-        }
+        onParsed: data => root.iconPreviews = root._previewMap(data)
+        onFailed: root.iconPreviews = ({})
     }
 }

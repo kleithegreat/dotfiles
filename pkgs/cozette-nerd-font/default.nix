@@ -74,20 +74,13 @@ for filename, style, weight, os2w in [
     f.close()
 PY
 
+    printf '%s\0' prep/*.ttf | xargs --null --max-procs="$NIX_BUILD_CORES" --max-args=1 nerd-font-patcher --complete --no-progressbars --quiet --outputdir patched
+    printf '%s\0' prep/*.ttf | xargs --null --max-procs="$NIX_BUILD_CORES" --max-args=1 nerd-font-patcher --complete --mono --no-progressbars --quiet --outputdir patched
+
     python3 - <<'PY'
-import concurrent.futures, glob, os, subprocess
+import glob
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables import ttProgram
-
-workers = max(1, int(os.environ.get("NIX_BUILD_CORES", "1")))
-jobs = []
-for path in sorted(glob.glob("prep/*.ttf")):
-    jobs.append(["nerd-font-patcher", "--complete", "--no-progressbars", "--quiet", "--outputdir", "patched", path])
-    jobs.append(["nerd-font-patcher", "--complete", "--mono", "--no-progressbars", "--quiet", "--outputdir", "patched", path])
-
-with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-    for future in [pool.submit(subprocess.run, cmd, check=True) for cmd in jobs]:
-        future.result()
 
 # nerd-font-patcher leaves a single hinted .notdef + cvt and gasp = 2, marking the font hinted while ASCII stays unhinted.
 for path in sorted(glob.glob("patched/*.ttf")):

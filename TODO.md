@@ -104,7 +104,7 @@ Open issues and pending validations. Delete entries when resolved.
       `drm.debug=0x4`.
 - [ ] Desktop: `id -u kevin` must print 1000 before its first rebuild with
       the uid pinned in `system/users.nix`.
-- [ ] Desktop: with `tcp_bbr`/`sch_fq` preloaded (`system/physical-host.nix`),
+- [ ] Desktop: with `tcp_bbr`/`sch_fq` preloaded (`system/configuration.nix`),
       `systemd-sysctl.service` takes well under 0.1s (the laptop passes).
 - [ ] Laptop boot after the uvm softdep patch and initrd trim
       (`docs/nvidia.md`): `systemd-modules-load` no longer waits on NVIDIA,
@@ -120,3 +120,15 @@ Open issues and pending validations. Delete entries when resolved.
       `color.ini` into the store at build time, so the old `spicetify`
       target (runtime `spicetify update` against a mutable install) cannot
       come back as it was; it is in git history.
+
+## Queued challenges
+
+From [delusional prompts session](conversation://db32bda4-9432-421f-a6ce-54a77791b9f0)
+(prompt: *"your prompts should feel a little delusional: make this 100x faster / delete half the codebase without breaking anything / turn every bug we've ever fixed into a property test / find all implicit invariants, formally prove them or find counterexamples"*):
+
+- [ ] Turn every bug fixed in git history into a property test (Rust
+      `proptest`, Python property tests, etc.).
+- [ ] Find all implicit invariants across the repo and formally prove them or
+      produce counterexamples.
+- [ ] Profile and make hot paths drastically faster (`desktopctl`, Nix eval,
+      `pkgs/ctx`, Quickshell).

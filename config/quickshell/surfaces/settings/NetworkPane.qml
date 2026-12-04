@@ -4,10 +4,8 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     property string prompting: ""
     property string promptKind: ""
@@ -26,90 +24,80 @@ Ui.Scroll {
         }
     }
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
+    Ui.Group {
+        Ui.ListRow {
+            icon: Sys.Network.icon
+            title: "Wi-Fi"
+            subtitle: Sys.Network.wifiRadio ? Sys.Network.label : "Off"
+            interactive: false
 
-        Ui.Group {
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: Sys.Network.icon
-                title: "Wi-Fi"
-                subtitle: Sys.Network.wifiRadio ? Sys.Network.label : "Off"
-                interactive: false
+            Ui.Toggle {
+                anchors.verticalCenter: parent.verticalCenter
+                checked: Sys.Network.wifiRadio
+                pending: Sys.Network.radioBusy
+                onToggled: Sys.Network.toggleWifiRadio()
+            }
+        }
+    }
 
-                Ui.Toggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: Sys.Network.wifiRadio
-                    pending: Sys.Network.radioBusy
-                    onToggled: Sys.Network.toggleWifiRadio()
-                }
+    Ui.Group {
+        title: "Connection"
+        visible: Sys.Network.online
+
+        Ui.ListRow {
+            icon: Sys.Network.linkType === "ethernet" ? "ethernet" : "router"
+            title: Sys.Network.label
+            subtitle: Sys.Network.linkType === "ethernet" ? (Sys.Network.ethernetSpeed !== "" ? Sys.Network.ethernetSpeed + " Mb/s · " + Sys.Network.ethernetDuplex : "Wired") : Sys.Network.signal + "% signal · " + Sys.Network.frequency
+            interactive: false
+
+            Ui.Button {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Disconnect"
+                visible: Sys.Network.linkType === "wifi"
+                onClicked: Sys.Network.disconnect()
             }
         }
 
-        Ui.Group {
-            title: "Connection"
-            visible: Sys.Network.online
+        Ui.Divider {
+            inset: Metrics.rowInset
+        }
 
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: Sys.Network.linkType === "ethernet" ? "ethernet" : "router"
-                title: Sys.Network.label
-                subtitle: Sys.Network.linkType === "ethernet" ? (Sys.Network.ethernetSpeed !== "" ? Sys.Network.ethernetSpeed + " Mb/s · " + Sys.Network.ethernetDuplex : "Wired") : Sys.Network.signal + "% signal · " + Sys.Network.frequency
-                interactive: false
+        Ui.ListRow {
+            icon: "world"
+            title: "IP address"
+            interactive: false
 
-                Ui.Button {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Disconnect"
-                    visible: Sys.Network.linkType === "wifi"
-                    onClicked: Sys.Network.disconnect()
-                }
+            Ui.Label {
+                anchors.verticalCenter: parent.verticalCenter
+                text: Sys.Network.ipAddress
+                role: "callout"
+                numeric: true
             }
+        }
 
-            Ui.Divider {
-                inset: Metrics.rowInset
+        Ui.Divider {
+            inset: Metrics.rowInset
+        }
+
+        Ui.ListRow {
+            icon: "router"
+            title: "Router"
+            interactive: false
+
+            Ui.Label {
+                anchors.verticalCenter: parent.verticalCenter
+                text: Sys.Network.gateway
+                role: "callout"
+                numeric: true
             }
+        }
 
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: "world"
-                title: "IP address"
-                interactive: false
+        Ui.Divider {
+            inset: Metrics.rowInset
+        }
 
-                Ui.Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: Sys.Network.ipAddress
-                    role: "callout"
-                    numeric: true
-                }
-            }
-
-            Ui.Divider {
-                inset: Metrics.rowInset
-            }
-
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: "router"
-                title: "Router"
-                interactive: false
-
-                Ui.Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: Sys.Network.gateway
-                    role: "callout"
-                    numeric: true
-                }
-            }
-
-            Ui.Divider {
-                inset: Metrics.rowInset
-            }
-
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: "stethoscope"
+        Ui.ListRow {
+            icon: "stethoscope"
                 title: "DNS"
                 subtitle: Sys.Network.dns
                 interactive: false
@@ -152,7 +140,6 @@ Ui.Scroll {
                     }
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         leading: Component {
                             Ui.Signal {
                                 strength: entry.signal
@@ -238,7 +225,6 @@ Ui.Scroll {
             footnote: Sys.Mullvad.connected ? "Exit IP " + Sys.Mullvad.ip : ""
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "shield-lock"
                 iconColor: Sys.Mullvad.connected ? Theme.accent : Theme.textSecondary
                 title: "Mullvad VPN"
@@ -258,7 +244,6 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "world"
                 title: "Location"
                 subtitle: Sys.Mullvad.selectedLabel
@@ -276,7 +261,6 @@ Ui.Scroll {
                     spacing: 0
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         title: "Automatic"
                         selected: Sys.Mullvad.selectedCountry === ""
                         onClicked: Sys.Mullvad.setLocation("any", "")
@@ -296,7 +280,6 @@ Ui.Scroll {
                             spacing: 0
 
                             Ui.ListRow {
-                                Layout.fillWidth: true
                                 title: country.modelData.name
                                 subtitle: country.hasCities ? country.modelData.cities.length + " cities" : ""
                                 selected: Sys.Mullvad.selectedCountry === country.modelData.code
@@ -318,7 +301,6 @@ Ui.Scroll {
                                     spacing: 0
 
                                     Ui.ListRow {
-                                        Layout.fillWidth: true
                                         title: "Any city"
                                         selected: Sys.Mullvad.selectedCountry === country.modelData.code && Sys.Mullvad.selectedCity === ""
                                         onClicked: Sys.Mullvad.setLocation(country.modelData.code, "")
@@ -329,7 +311,6 @@ Ui.Scroll {
 
                                         Ui.ListRow {
                                             required property var modelData
-                                            Layout.fillWidth: true
                                             title: modelData.name
                                             selected: Sys.Mullvad.selectedCountry === country.modelData.code && Sys.Mullvad.selectedCity === modelData.code
                                             onClicked: Sys.Mullvad.setLocation(country.modelData.code, modelData.code)
@@ -348,7 +329,6 @@ Ui.Scroll {
             footnote: Sys.Tailscale.up ? Sys.Tailscale.tailnet : ""
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "tailscale"
                 iconColor: Sys.Tailscale.up ? Theme.accent : Theme.textSecondary
                 title: "Tailscale"
@@ -363,5 +343,4 @@ Ui.Scroll {
                 }
             }
         }
-    }
 }

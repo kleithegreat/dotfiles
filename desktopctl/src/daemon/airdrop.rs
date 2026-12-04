@@ -6,7 +6,7 @@
 
 use crate::{
     airdrop::{self, Ask, Receiver as Listed, Sending, Share, Status},
-    daemon::server::Events,
+    daemon::{bluez_objects_proxy, lock_mutex, server::Events},
 };
 use futures_util::StreamExt;
 use owly_airdrop::{
@@ -96,10 +96,7 @@ impl AirDropController {
     }
 
     pub fn status(&self) -> crate::Result<Value> {
-        let status = self
-            .status
-            .lock()
-            .map_err(|_| io::Error::other("airdrop lock poisoned"))?;
+        let status = lock_mutex(&self.status, "airdrop")?;
         Ok(serde_json::to_value(&*status)?)
     }
 
@@ -366,10 +363,7 @@ pub async fn run(
         health.set_degraded("airdrop", "system D-Bus unavailable");
         return Ok(());
     };
-    let mut inbox = controller
-        .inbox
-        .lock()
-        .map_err(|_| io::Error::other("airdrop lock poisoned"))?
+    let mut inbox = lock_mutex(&controller.inbox, "airdrop")?
         .take()
         .ok_or_else(|| io::Error::other("airdrop already running"))?;
     // owly-airdrop leaves rustls's provider to its caller.
@@ -411,7 +405,6 @@ pub async fn run(
             // owlyd ends a lease whose owner leaves the bus, so exiting gives the radio back.
             _ = shutdown.changed() => {
                 actor.shutdown().await;
-                health.set_stopped("airdrop");
                 return Ok(());
             }
         }
@@ -440,18 +433,11 @@ async fn probe(radio: &RadioProxy<'_>) -> Option<String> {
 }
 
 fn hostname() -> String {
-    let mut buffer = [0u8; 256];
-    let length = match unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } {
-        0 => buffer
-            .iter()
-            .position(|&byte| byte == 0)
-            .unwrap_or(buffer.len()),
-        _ => 0,
-    };
-    match String::from_utf8_lossy(&buffer[..length]).into_owned() {
-        name if name.is_empty() => "Linux".to_owned(),
-        name => name,
-    }
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Linux".to_owned())
 }
 
 impl ActorState {
@@ -691,18 +677,10 @@ impl ActorState {
                 finished(&mut self.status, id);
             }
             ReceiverEvent::Urls { id, urls } => {
-                let sender = finished(&mut self.status, id);
-                self.controller.events.publish(
-                    "airdrop.received",
-                    serde_json::json!({ "sender": sender, "paths": [], "urls": urls }),
-                );
+                self.publish_received(id, Vec::new(), urls);
             }
             ReceiverEvent::Received { id, paths } => {
-                let sender = finished(&mut self.status, id);
-                self.controller.events.publish(
-                    "airdrop.received",
-                    serde_json::json!({ "sender": sender, "paths": paths, "urls": [] }),
-                );
+                self.publish_received(id, paths, Vec::new());
             }
             ReceiverEvent::Failed { id, reason } => {
                 let sender = finished(&mut self.status, id);
@@ -712,6 +690,21 @@ impl ActorState {
                 );
             }
         }
+    }
+
+    fn publish_received(&mut self, id: u64, paths: Vec<PathBuf>, urls: Vec<String>) {
+        let sender = self
+            .status
+            .requests
+            .iter()
+            .find(|ask| ask.id == id)
+            .map(|ask| ask.sender.clone())
+            .unwrap_or_default();
+        self.status.requests.retain(|ask| ask.id != id);
+        self.controller.events.publish(
+            "airdrop.received",
+            serde_json::json!({ "sender": sender, "paths": paths, "urls": urls }),
+        );
     }
 
     fn radio_state(&mut self, lease: u64, state: &str, reason: &str) {
@@ -825,7 +818,7 @@ impl Actor {
 
     async fn start_receiving(&self, lease: &Lease) -> io::Result<Receiving> {
         let identity = Identity::load_or_generate(&identity_dir()?)?;
-        let destination = airdrop::downloads().map_err(io::Error::other)?;
+        let destination = crate::paths::downloads_dir().map_err(io::Error::other)?;
         let addr = SocketAddrV6::new(lease.address, RECEIVE_PORT, 0, lease.index);
         let options = Options::new(ReceiverConfig::new(self.state.name.clone()), destination);
         let (receiver, mut events) = Receiver::bind(addr, &identity, options).await?;
@@ -1109,10 +1102,7 @@ trait AdvertisingManager {
 
 impl Advertising {
     async fn start(conn: &zbus::Connection) -> io::Result<Self> {
-        let objects = zbus::fdo::ObjectManagerProxy::builder(conn)
-            .destination("org.bluez")
-            .path("/")
-            .build()
+        let objects = bluez_objects_proxy(conn)
             .await
             .map_err(io::Error::other)?
             .get_managed_objects()

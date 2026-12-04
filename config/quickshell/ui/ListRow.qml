@@ -1,8 +1,11 @@
 import QtQuick
+import QtQuick.Layouts
 import qs
 
 Pressable {
     id: root
+
+    Layout.fillWidth: true
 
     property string icon: ""
     property color iconColor: Theme.textSecondary
@@ -18,7 +21,7 @@ Pressable {
 
     Rectangle {
         anchors.fill: parent
-        radius: parent.radius
+        radius: root.radius
         color: root.tint
         antialiasing: true
 

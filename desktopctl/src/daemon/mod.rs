@@ -16,10 +16,7 @@ use serde::Serialize;
 use std::{
     collections::BTreeMap,
     io,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard},
     time::Instant,
 };
 use tokio::{
@@ -28,6 +25,37 @@ use tokio::{
     sync::watch,
     task::JoinSet,
 };
+
+pub(crate) fn lock_mutex<'a, T>(mutex: &'a Mutex<T>, label: &str) -> crate::Result<MutexGuard<'a, T>> {
+    mutex
+        .lock()
+        .map_err(|_| io::Error::other(format!("{label} lock poisoned")).into())
+}
+
+#[derive(Clone, Default)]
+pub struct SnapshotSlot(Arc<Mutex<Option<serde_json::Value>>>);
+
+impl SnapshotSlot {
+    pub fn latest(&self) -> Option<serde_json::Value> {
+        self.0.lock().ok()?.clone()
+    }
+
+    pub fn store(&self, value: serde_json::Value) {
+        if let Ok(mut guard) = self.0.lock() {
+            *guard = Some(value);
+        }
+    }
+}
+
+pub(crate) async fn bluez_objects_proxy(
+    connection: &zbus::Connection,
+) -> zbus::Result<zbus::fdo::ObjectManagerProxy<'static>> {
+    zbus::fdo::ObjectManagerProxy::builder(connection)
+        .destination("org.bluez")
+        .path("/")
+        .build()
+        .await
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SubsystemState {
@@ -140,7 +168,6 @@ pub fn run() -> crate::Result<()> {
 }
 
 async fn run_async() -> crate::Result<()> {
-    let shutdown = Arc::new(AtomicBool::new(false));
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let events = server::Events::new();
     let health = SubsystemHealth::new(events.clone());
@@ -168,158 +195,114 @@ async fn run_async() -> crate::Result<()> {
     );
 
     let mut auxiliary = JoinSet::new();
-    auxiliary.spawn({
+    macro_rules! spawn_aux {
+        ($name:literal, $fut:expr) => {{
+            let fut = $fut;
+            auxiliary.spawn(async move { ($name, fut.await) });
+        }};
+    }
+
+    spawn_aux!("hypr-events", {
         let hypr_events = hypr_events.clone();
         let shutdown_rx = shutdown_rx.clone();
         let health = health.clone();
         async move {
             hypr_events::run(hypr_events, shutdown_rx, health).await;
-            ("hypr-events", Ok(()))
+            Ok(())
         }
     });
 
     let attributed_class = Arc::new(Mutex::new(String::new()));
-    let focus_state = focus::FocusState::default();
-    auxiliary.spawn({
-        let hypr_rx = hypr_events.subscribe();
-        let attributed_class = Arc::clone(&attributed_class);
-        let focus_state = focus_state.clone();
-        let resolver = Arc::clone(&resolver);
-        let events = events.clone();
-        let shutdown_rx = shutdown_rx.clone();
-        let health = health.clone();
-        async move {
-            (
-                "focus tracker",
-                focus::run(
-                    hypr_rx,
-                    attributed_class,
-                    focus_state,
-                    resolver,
-                    events,
-                    shutdown_rx,
-                    health,
-                )
-                .await,
-            )
-        }
-    });
+    let focus_state = SnapshotSlot::default();
+    spawn_aux!(
+        "focus tracker",
+        focus::run(
+            hypr_events.subscribe(),
+            Arc::clone(&attributed_class),
+            focus_state.clone(),
+            Arc::clone(&resolver),
+            events.clone(),
+            shutdown_rx.clone(),
+            health.clone(),
+        )
+    );
 
-    let power_history = power::PowerHistory::default();
+    let power_history = SnapshotSlot::default();
     if let Some(sources) = power::Sources::discover() {
-        let history = power_history.clone();
-        let events = events.clone();
-        let resolver = Arc::clone(&resolver);
-        let panel_hz = Arc::clone(&panel_hz);
-        let bus = system_bus.clone();
-        let shutdown_rx = shutdown_rx.clone();
-        let health = health.clone();
-        auxiliary.spawn(async move {
-            (
-                "power sampler",
-                power::run(
-                    sources,
-                    power::PowerContext {
-                        attributed_class,
-                        resolver,
-                        panel_hz,
-                        history,
-                        events,
-                        system_bus: bus,
-                    },
-                    shutdown_rx,
-                    health,
-                )
-                .await,
-            )
-        });
+        let context = power::PowerContext {
+            attributed_class,
+            resolver,
+            panel_hz: Arc::clone(&panel_hz),
+            history: power_history.clone(),
+            events: events.clone(),
+            system_bus: system_bus.clone(),
+        };
+        spawn_aux!(
+            "power sampler",
+            power::run(sources, context, shutdown_rx.clone(), health.clone())
+        );
     }
 
-    auxiliary.spawn({
-        let hypr_rx = hypr_events.subscribe();
-        let hypr = hypr.clone();
-        let theme = theme.clone();
-        let panel_hz = Arc::clone(&panel_hz);
-        let shutdown_rx = shutdown_rx.clone();
-        let health = health.clone();
-        async move {
-            (
-                "monitor watcher",
-                monitors::run(hypr_rx, hypr, theme, panel_hz, shutdown_rx, health).await,
-            )
-        }
-    });
+    spawn_aux!(
+        "monitor watcher",
+        monitors::run(
+            hypr_events.subscribe(),
+            hypr.clone(),
+            theme.clone(),
+            Arc::clone(&panel_hz),
+            shutdown_rx.clone(),
+            health.clone(),
+        )
+    );
 
     {
-        let shutdown = Arc::clone(&shutdown);
         let halted = Arc::new(Mutex::new(false));
-        auxiliary.spawn({
-            let halted = halted.clone();
-            let bus = system_bus.clone();
-            let shutdown_rx = shutdown_rx.clone();
-            let health = health.clone();
-            async move {
-                (
-                    "session shutdown watch",
-                    session::halt_on_shutdown(halted, bus, shutdown_rx, health).await,
-                )
-            }
-        });
-        health.set_running("session recorder");
-        auxiliary.spawn_blocking({
-            let health = health.clone();
-            move || {
-                let res = session::run(shutdown, halted);
-                if let Err(ref error) = res {
-                    health.set_degraded("session recorder", error.to_string());
-                } else {
-                    health.set_stopped("session recorder");
-                }
-                ("session recorder", res)
-            }
-        });
+        spawn_aux!(
+            "session shutdown watch",
+            session::halt_on_shutdown(
+                Arc::clone(&halted),
+                system_bus.clone(),
+                shutdown_rx.clone(),
+                health.clone(),
+            )
+        );
+        spawn_aux!(
+            "session recorder",
+            session::run(halted, shutdown_rx.clone(), health.clone())
+        );
     }
 
-    auxiliary.spawn({
-        let night_light = night_light.clone();
-        let bus = system_bus.clone();
-        let shutdown_rx = shutdown_rx.clone();
-        let health = health.clone();
-        async move {
-            (
-                "solar scheduler",
-                solar::run(night_light, bus, shutdown_rx, health).await,
-            )
-        }
-    });
+    spawn_aux!(
+        "solar scheduler",
+        solar::run(
+            night_light.clone(),
+            system_bus.clone(),
+            shutdown_rx.clone(),
+            health.clone(),
+        )
+    );
 
     let airdrop = airdrop::AirDropController::new(events.clone());
-    auxiliary.spawn({
-        let airdrop = airdrop.clone();
-        let bus = system_bus.clone();
-        let shutdown_rx = shutdown_rx.clone();
-        let health = health.clone();
-        async move {
-            (
-                "airdrop",
-                airdrop::run(airdrop, bus, shutdown_rx, health).await,
-            )
-        }
-    });
+    spawn_aux!(
+        "airdrop",
+        airdrop::run(
+            airdrop.clone(),
+            system_bus.clone(),
+            shutdown_rx.clone(),
+            health.clone(),
+        )
+    );
 
     let airpods = airpods::AirPodsController::new(events.clone());
-    auxiliary.spawn({
-        let airpods = airpods.clone();
-        let bus = system_bus.clone();
-        let shutdown_rx = shutdown_rx.clone();
-        let health = health.clone();
-        async move {
-            (
-                "airpods watcher",
-                airpods::run(airpods, bus, shutdown_rx, health).await,
-            )
-        }
-    });
+    spawn_aux!(
+        "airpods watcher",
+        airpods::run(
+            airpods.clone(),
+            system_bus.clone(),
+            shutdown_rx.clone(),
+            health.clone(),
+        )
+    );
 
     let supervisor_health = health.clone();
     let supervisor = tokio::spawn(async move {
@@ -368,7 +351,6 @@ async fn run_async() -> crate::Result<()> {
         }
     }
 
-    shutdown.store(true, Ordering::SeqCst);
     let _ = shutdown_tx.send(true);
     let _ = supervisor.await;
 

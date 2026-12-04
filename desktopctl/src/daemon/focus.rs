@@ -1,14 +1,14 @@
 use crate::{
-    daemon::{SubsystemHealth, hypr_events::HyprEvent, server::Events},
+    daemon::{SnapshotSlot, SubsystemHealth, hypr_events::HyprEvent, server::Events},
     hypr, paths,
 };
 use chrono::{Datelike, Duration, Local, NaiveDate};
-use rusqlite::{Connection, params, params_from_iter};
-use serde::{Serialize, Serializer};
+use rusqlite::{Connection, params};
+use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex},
     time::Duration as StdDuration,
 };
@@ -19,22 +19,13 @@ use tokio::{
 
 const LOCKED_CLASS: &str = "__locked__";
 const EXCLUDED_CLASSES: [&str; 3] = ["", "Desktop", "Quickshell"];
-
-/// Latest focus summary for subscription snapshots.
-#[derive(Clone, Default)]
-pub struct FocusState(Arc<Mutex<Option<serde_json::Value>>>);
-
-impl FocusState {
-    pub fn latest(&self) -> Option<serde_json::Value> {
-        self.0.lock().ok()?.clone()
-    }
-}
+const EXCLUDED_SQL: &str = "app_class NOT IN ('__locked__', '', 'Desktop', 'Quickshell')";
 
 /// `attributed_class` receives the class each second is credited to.
 pub async fn run(
     mut hypr_rx: broadcast::Receiver<HyprEvent>,
     attributed_class: Arc<Mutex<String>>,
-    focus_state: FocusState,
+    focus_state: SnapshotSlot,
     resolver: Arc<DesktopResolver>,
     events: Events,
     mut shutdown: watch::Receiver<bool>,
@@ -53,7 +44,6 @@ pub async fn run(
         tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
-                    health.set_stopped("focus tracker");
                     return Ok(());
                 }
             }
@@ -72,10 +62,7 @@ pub async fn run(
                         current_class = class_name.to_owned();
                     }
                 }
-                Err(broadcast::error::RecvError::Closed) => {
-                    health.set_stopped("focus tracker");
-                    return Ok(());
-                }
+                Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
             _ = ticks.tick() => {
                 let class_snapshot = current_class.clone();
@@ -116,7 +103,7 @@ fn record_tick(
     resolver: &DesktopResolver,
     class_name: &str,
     attributed_class: &Arc<Mutex<String>>,
-    focus_state: &FocusState,
+    focus_state: &SnapshotSlot,
     events: &Events,
     month_cache: &mut MonthCache,
 ) -> crate::Result<()> {
@@ -132,9 +119,7 @@ fn record_tick(
 
     let summary = build_summary(connection, resolver, class_name, locked, &now, month_cache)?;
     let payload = serde_json::to_value(&summary)?;
-    if let Ok(mut latest) = focus_state.0.lock() {
-        *latest = Some(payload.clone());
-    }
+    focus_state.store(payload.clone());
     events.publish("focus.changed", payload);
     Ok(())
 }
@@ -274,24 +259,19 @@ fn load_daily_sums(
     range_start: NaiveDate,
     range_end: NaiveDate,
 ) -> crate::Result<HashMap<String, i64>> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT date, SUM(seconds)
          FROM daily_totals
-         WHERE date BETWEEN ? AND ? AND app_class NOT IN (?, ?, ?, ?)
+         WHERE date BETWEEN ? AND ? AND {EXCLUDED_SQL}
          GROUP BY date",
-    )?;
+    ))?;
     let (range_start, range_end) = (
         range_start.format("%Y-%m-%d").to_string(),
         range_end.format("%Y-%m-%d").to_string(),
     );
-    let rows = statement.query_map(
-        params_from_iter(
-            [range_start.as_str(), range_end.as_str(), LOCKED_CLASS]
-                .into_iter()
-                .chain(EXCLUDED_CLASSES),
-        ),
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-    )?;
+    let rows = statement.query_map(params![range_start, range_end], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
 
     let mut sums = HashMap::new();
     for row in rows {
@@ -328,28 +308,21 @@ fn refresh_week_cache(
 
     let mut past_week_day_apps: HashMap<String, Vec<(String, i64)>> = HashMap::new();
     if week_start < today {
-        let mut statement = connection.prepare(
+        let mut statement = connection.prepare(&format!(
             "SELECT date, app_class, SUM(seconds)
              FROM daily_totals
-             WHERE date >= ? AND date < ? AND app_class NOT IN (?, ?, ?, ?)
+             WHERE date >= ? AND date < ? AND {EXCLUDED_SQL}
              GROUP BY date, app_class",
-        )?;
+        ))?;
         let start_str = week_start.format("%Y-%m-%d").to_string();
         let today_str = today.format("%Y-%m-%d").to_string();
-        let rows = statement.query_map(
-            params_from_iter(
-                [start_str.as_str(), today_str.as_str(), LOCKED_CLASS]
-                    .into_iter()
-                    .chain(EXCLUDED_CLASSES),
-            ),
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                ))
-            },
-        )?;
+        let rows = statement.query_map(params![start_str, today_str], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
         for row in rows {
             let (date, class_name, seconds) = row?;
             past_week_day_apps
@@ -365,17 +338,16 @@ fn refresh_week_cache(
 }
 
 fn load_raw_day_apps(connection: &Connection, day: &str) -> crate::Result<Vec<(String, i64)>> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT app_class, SUM(seconds)
          FROM daily_totals
-         WHERE date = ? AND app_class NOT IN (?, ?, ?, ?)
+         WHERE date = ? AND {EXCLUDED_SQL}
          GROUP BY app_class
          ORDER BY SUM(seconds) DESC",
-    )?;
-    let rows = statement.query_map(
-        params_from_iter([day, LOCKED_CLASS].into_iter().chain(EXCLUDED_CLASSES)),
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-    )?;
+    ))?;
+    let rows = statement.query_map(params![day], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
 
     let mut raw = Vec::new();
     for row in rows {
@@ -410,9 +382,9 @@ fn build_app_entries(
                 icon,
                 seconds,
                 percent: if total > 0 {
-                    Percent::Tenths(round_half_even(seconds * 1000, total))
+                    round_half_even(seconds * 1000, total) as f64 / 10.0
                 } else {
-                    Percent::Integer(0)
+                    0.0
                 },
             }
         })
@@ -428,21 +400,16 @@ fn load_month(
     let today_string = today.format("%Y-%m-%d").to_string();
     if cache.cached_date != Some(today) {
         let month_prefix = today.format("%Y-%m-").to_string();
-        let mut statement = connection.prepare(
+        let mut statement = connection.prepare(&format!(
             "SELECT date, SUM(seconds)
              FROM daily_totals
-             WHERE date LIKE ? AND date < ? AND app_class NOT IN (?, ?, ?, ?)
+             WHERE date LIKE ? AND date < ? AND {EXCLUDED_SQL}
              GROUP BY date",
-        )?;
+        ))?;
         let month_pattern = format!("{month_prefix}%");
-        let rows = statement.query_map(
-            params_from_iter(
-                [month_pattern.as_str(), today_string.as_str(), LOCKED_CLASS]
-                    .into_iter()
-                    .chain(EXCLUDED_CLASSES),
-            ),
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-        )?;
+        let rows = statement.query_map(params![month_pattern, today_string], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
 
         let mut past_sums = HashMap::new();
         for row in rows {
@@ -511,31 +478,8 @@ pub(crate) struct DesktopResolver {
 
 impl DesktopResolver {
     pub(crate) fn load() -> Self {
-        let mut data_dirs = Vec::new();
-        if let Ok(path) = paths::xdg_data_home() {
-            data_dirs.push(path);
-        }
-        let xdg_data_dirs = std::env::var("XDG_DATA_DIRS")
-            .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
-        data_dirs.extend(
-            xdg_data_dirs
-                .split(':')
-                .filter(|path| !path.is_empty())
-                .map(PathBuf::from),
-        );
-
-        let mut extra_paths = vec![PathBuf::from("/run/current-system/sw/share")];
-        if let Ok(home) = paths::home_dir() {
-            extra_paths.push(home.join(".nix-profile/share"));
-        }
-        for extra_path in extra_paths {
-            if !data_dirs.iter().any(|path| path == &extra_path) {
-                data_dirs.push(extra_path);
-            }
-        }
-
         let mut entries = HashMap::new();
-        for data_dir in data_dirs {
+        for data_dir in paths::xdg_data_dirs() {
             scan_desktop_dir(&data_dir.join("applications"), &mut entries);
         }
 
@@ -644,7 +588,7 @@ struct AppEntry {
     name: String,
     icon: String,
     seconds: i64,
-    percent: Percent,
+    percent: f64,
 }
 
 #[derive(Serialize)]
@@ -661,21 +605,6 @@ struct MonthEntry {
     date: String,
     total: i64,
     is_target: bool,
-}
-
-enum Percent {
-    Integer(i64),
-    Tenths(i64),
-}
-
-impl Serialize for Percent {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            // Tenths must render with one decimal digit (83.3, 100.0).
-            Self::Integer(value) => serializer.serialize_i64(*value),
-            Self::Tenths(value) => serializer.serialize_f64(*value as f64 / 10.0),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -725,28 +654,28 @@ mod tests {
                     name: "kitty".to_owned(),
                     icon: "kitty-icon".to_owned(),
                     seconds: 3000,
-                    percent: Percent::Tenths(833),
+                    percent: 83.3,
                 },
                 AppEntry {
                     class_name: "single".to_owned(),
                     name: "Single".to_owned(),
                     icon: String::new(),
                     seconds: 3600,
-                    percent: Percent::Tenths(1000),
+                    percent: 100.0,
                 },
                 AppEntry {
                     class_name: "tiny".to_owned(),
                     name: "Tiny".to_owned(),
                     icon: String::new(),
                     seconds: 1,
-                    percent: Percent::Tenths(0),
+                    percent: 0.0,
                 },
                 AppEntry {
                     class_name: "café".to_owned(),
                     name: "Café".to_owned(),
                     icon: String::new(),
                     seconds: 600,
-                    percent: Percent::Integer(0),
+                    percent: 0.0,
                 },
             ],
             week_apps: Vec::new(),
@@ -773,7 +702,7 @@ mod tests {
         assert_eq!(rendered["apps"][0]["percent"], 83.3);
         assert_eq!(rendered["apps"][1]["percent"], 100.0);
         assert_eq!(rendered["apps"][2]["percent"], 0.0);
-        assert_eq!(rendered["apps"][3]["percent"], 0);
+        assert_eq!(rendered["apps"][3]["percent"], 0.0);
         assert_eq!(rendered["month"][0], serde_json::Value::Null);
     }
 
@@ -864,9 +793,15 @@ mod tests {
         assert_eq!(summary.current, "");
         assert_eq!(summary.apps.len(), 2);
         assert_eq!(summary.apps[0].name, "Kitty");
-        assert!(matches!(summary.apps[0].percent, Percent::Tenths(750)));
+        assert_eq!(summary.apps[0].percent, 75.0);
         assert_eq!(summary.apps[1].name, "firefox");
-        assert!(matches!(summary.apps[1].percent, Percent::Tenths(250)));
+        assert_eq!(summary.apps[1].percent, 25.0);
+
+        let expected_sql = format!(
+            "app_class NOT IN ('{LOCKED_CLASS}', '{}')",
+            EXCLUDED_CLASSES.join("', '")
+        );
+        assert_eq!(EXCLUDED_SQL, expected_sql);
         assert_eq!(summary.week_apps.len(), 2);
         assert_eq!(summary.week_apps[0].name, "Kitty");
         assert_eq!(summary.week_apps[0].seconds, 10);

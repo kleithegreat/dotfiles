@@ -1,6 +1,5 @@
 use std::{
     fmt, fs, io,
-    process::{Command, Output},
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::Duration,
@@ -84,17 +83,14 @@ pub fn status(json: bool) -> Result<()> {
 /// DDC) so the per-step raw conversion is its exact inverse and the ramp moves
 /// monotonically from `current` toward `target`.
 fn dim_ramp_raw_values(device: &BrightnessDevice, current: u64, target: u64, max: u64) -> Vec<u64> {
-    let current_perceived = display_fraction_for_raw(device, current, max);
-    let target_perceived = display_fraction_for_raw(device, target, max);
+    let current_perceived = device.raw_to_fraction(current, max);
+    let target_perceived = device.raw_to_fraction(target, max);
 
     (0..DIM_STEPS)
         .map(|index| {
             let progress = (index + 1) as f64 / DIM_STEPS as f64;
             let perceived = current_perceived + (target_perceived - current_perceived) * progress;
-            match device {
-                BrightnessDevice::Backlight(_) => perceived_to_raw(perceived, max),
-                BrightnessDevice::Ddc { .. } => fraction_to_raw(perceived, max),
-            }
+            device.fraction_to_raw(perceived, max)
         })
         .collect()
 }
@@ -129,10 +125,10 @@ pub(crate) fn ddc_snapshot() -> Result<serde_json::Value> {
 pub(crate) fn set_core(device: Option<&str>, percent: u16) -> Result<serde_json::Value> {
     let state = resolve_state(device)?;
     let fraction = (percent as f64 / 100.0).clamp(0.0, 1.0);
-    let raw = match &state.device {
-        BrightnessDevice::Backlight(_) => perceived_to_raw(fraction, state.max).max(1),
-        BrightnessDevice::Ddc { .. } => fraction_to_raw(fraction, state.max),
-    };
+    let mut raw = state.device.fraction_to_raw(fraction, state.max);
+    if matches!(state.device, BrightnessDevice::Backlight(_)) {
+        raw = raw.max(1);
+    }
 
     set_raw(&state.device, raw)?;
     Ok(serde_json::to_value(status_payload(&BrightnessState {
@@ -155,12 +151,9 @@ pub(crate) fn step_core(device: Option<&str>, direction: f64) -> Result<serde_js
 }
 
 fn stepped_raw(device: &BrightnessDevice, current: u64, max: u64, direction: f64) -> u64 {
-    let perceived = display_fraction_for_raw(device, current, max);
+    let perceived = device.raw_to_fraction(current, max);
     let next = (perceived + (direction * STEP)).clamp(0.0, 1.0);
-    let raw = match device {
-        BrightnessDevice::Backlight(_) => perceived_to_raw(next, max),
-        BrightnessDevice::Ddc { .. } => fraction_to_raw(next, max),
-    };
+    let raw = device.fraction_to_raw(next, max);
 
     if direction > 0.0 {
         raw.max((current + 1).min(max))
@@ -172,10 +165,11 @@ fn stepped_raw(device: &BrightnessDevice, current: u64, max: u64, direction: f64
 }
 
 fn dim_target_raw(device: &BrightnessDevice, current: u64, max: u64) -> u64 {
-    let target_perceived = (display_fraction_for_raw(device, current, max) * 0.3).clamp(0.0, 1.0);
+    let target_perceived = (device.raw_to_fraction(current, max) * 0.3).clamp(0.0, 1.0);
+    let raw = device.fraction_to_raw(target_perceived, max);
     match device {
-        BrightnessDevice::Backlight(_) => perceived_to_raw(target_perceived, max).max(1),
-        BrightnessDevice::Ddc { .. } => fraction_to_raw(target_perceived, max),
+        BrightnessDevice::Backlight(_) => raw.max(1),
+        BrightnessDevice::Ddc { .. } => raw,
     }
 }
 
@@ -219,25 +213,20 @@ pub(crate) fn restore_saved(saved: &SavedLevel) -> Result<serde_json::Value> {
 }
 
 fn resolve_state(device: Option<&str>) -> Result<BrightnessState> {
-    let device = resolve_device(device)?;
-    read_state(device)
-}
-
-fn resolve_device(device: Option<&str>) -> Result<BrightnessDevice> {
     if let Some(device) = device {
-        if let Some(bus) = parse_ddc_device(device) {
-            return Ok(BrightnessDevice::Ddc {
+        let resolved = match parse_ddc_device(device) {
+            Some(bus) => BrightnessDevice::Ddc {
                 bus,
                 connector: None,
                 label: None,
-            });
-        }
-
-        return Ok(BrightnessDevice::Backlight(device.to_owned()));
+            },
+            None => BrightnessDevice::Backlight(device.to_owned()),
+        };
+        return read_state(resolved);
     }
 
-    if let Some(device) = first_backlight_device()? {
-        return Ok(BrightnessDevice::Backlight(device));
+    if let Some(name) = first_backlight_device()? {
+        return read_state(BrightnessDevice::Backlight(name));
     }
 
     let ddc = BrightnessDevice::Ddc {
@@ -245,15 +234,17 @@ fn resolve_device(device: Option<&str>) -> Result<BrightnessDevice> {
         connector: None,
         label: None,
     };
-    if read_state(ddc.clone()).is_ok() {
-        return Ok(ddc);
-    }
+    read_state(ddc).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "no backlight or DDC/CI brightness device found",
+        )
+        .into()
+    })
+}
 
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        "no backlight or DDC/CI brightness device found",
-    )
-    .into())
+fn resolve_device(device: Option<&str>) -> Result<BrightnessDevice> {
+    Ok(resolve_state(device)?.device)
 }
 
 fn first_backlight_device() -> Result<Option<String>> {
@@ -372,24 +363,17 @@ fn status_payload_for_devices(devices: Vec<BrightnessDeviceStatus>) -> Brightnes
 fn status_payload(state: &BrightnessState) -> Result<BrightnessDeviceStatus> {
     ensure_nonzero_max(state.max)?;
     let device = state.device.to_string();
-    let (kind, label, fraction, connector) = match &state.device {
-        BrightnessDevice::Backlight(name) => (
-            "backlight",
-            name.replace('_', " "),
-            raw_to_perceived(state.current, state.max),
-            None,
-        ),
+    let fraction = state.device.raw_to_fraction(state.current, state.max).clamp(0.0, 1.0);
+    let (kind, label, connector) = match &state.device {
+        BrightnessDevice::Backlight(name) => ("backlight", name.replace('_', " "), None),
         BrightnessDevice::Ddc {
             connector, label, ..
         } => (
             "ddc",
             ddc_label(label.as_deref(), connector.as_deref()),
-            state.current as f64 / state.max as f64,
             connector.clone(),
         ),
     };
-
-    let fraction = fraction.clamp(0.0, 1.0);
     Ok(BrightnessDeviceStatus {
         available: true,
         kind,
@@ -414,26 +398,14 @@ fn ddc_label(label: Option<&str>, connector: Option<&str>) -> String {
 }
 
 fn brightness_value(device: &str, arg: &str) -> Result<u64> {
-    let output = brightnessctl(device, &[arg])?;
-    let value = String::from_utf8(output.stdout)?;
-    Ok(value.trim().parse()?)
+    Ok(brightnessctl(device, &[arg])?.trim().parse()?)
 }
 
-fn brightnessctl(device: &str, args: &[&str]) -> Result<Output> {
-    let mut command_args = Vec::with_capacity(args.len() + 2);
-    command_args.extend(["--device", device]);
-    command_args.extend(args.iter().copied());
-
-    let output = Command::new("brightnessctl").args(&command_args).output()?;
-    if output.status.success() {
-        return Ok(output);
-    }
-
-    Err(crate::cmd::command_error(
-        &format!("brightnessctl {}", command_args.join(" ")),
-        &output,
-    )
-    .into())
+fn brightnessctl(device: &str, args: &[&str]) -> Result<String> {
+    let mut command = Vec::with_capacity(args.len() + 3);
+    command.extend(["brightnessctl", "--device", device]);
+    command.extend(args.iter().copied());
+    crate::cmd::output(command)
 }
 
 fn set_raw(device: &BrightnessDevice, raw: u64) -> Result<()> {
@@ -450,8 +422,7 @@ fn set_raw(device: &BrightnessDevice, raw: u64) -> Result<()> {
 }
 
 fn ddc_brightness_value(bus: Option<u32>) -> Result<(u64, u64)> {
-    let output = ddcutil(bus, &["getvcp", DDC_BRIGHTNESS_VCP])?;
-    let stdout = String::from_utf8(output.stdout)?;
+    let stdout = ddcutil(bus, &["getvcp", DDC_BRIGHTNESS_VCP])?;
     parse_ddc_brightness(&stdout).ok_or_else(|| {
         crate::invalid_data(format!(
             "could not parse ddcutil brightness output: {}",
@@ -470,32 +441,20 @@ fn ddc_brightness_value(bus: Option<u32>) -> Result<(u64, u64)> {
 /// Values written are left verified. `--noverify` saves ~15ms, far below
 /// perception, and verification failure is what surfaces a monitor silently
 /// clamping a value back to the shell.
-fn ddcutil(bus: Option<u32>, args: &[&str]) -> Result<Output> {
+fn ddcutil(bus: Option<u32>, args: &[&str]) -> Result<String> {
     let bus = bus.map(|bus| bus.to_string());
-    let mut command_args = Vec::with_capacity(args.len() + 3);
+    let mut command = Vec::with_capacity(args.len() + 4);
+    command.push("ddcutil");
     if let Some(bus) = &bus {
-        command_args.extend(["--bus", bus]);
+        command.extend(["--bus", bus]);
     }
-    command_args.push("--skip-ddc-checks");
-    command_args.extend(args.iter().copied());
-
-    let output = Command::new("ddcutil").args(&command_args).output()?;
-    if output.status.success() {
-        return Ok(output);
-    }
-
-    Err(crate::cmd::command_error(&format!("ddcutil {}", command_args.join(" ")), &output).into())
+    command.push("--skip-ddc-checks");
+    command.extend(args.iter().copied());
+    crate::cmd::output(command)
 }
 
 fn detected_ddc_devices() -> Result<Vec<BrightnessDevice>> {
-    let output = Command::new("ddcutil")
-        .args(["detect", "--brief"])
-        .output()?;
-    if !output.status.success() {
-        return Err(crate::cmd::command_error("ddcutil detect --brief", &output).into());
-    }
-
-    let stdout = String::from_utf8(output.stdout)?;
+    let stdout = crate::cmd::output(["ddcutil", "detect", "--brief"])?;
     Ok(parse_ddc_detect_brief(&stdout)
         .into_iter()
         .map(|display| BrightnessDevice::Ddc {
@@ -652,10 +611,19 @@ fn fraction_to_raw(fraction: f64, max: u64) -> u64 {
     raw.clamp(0.0, max as f64) as u64
 }
 
-fn display_fraction_for_raw(device: &BrightnessDevice, raw: u64, max: u64) -> f64 {
-    match device {
-        BrightnessDevice::Backlight(_) => raw_to_perceived(raw, max),
-        BrightnessDevice::Ddc { .. } => raw as f64 / max as f64,
+impl BrightnessDevice {
+    fn raw_to_fraction(&self, raw: u64, max: u64) -> f64 {
+        match self {
+            BrightnessDevice::Backlight(_) => raw_to_perceived(raw, max),
+            BrightnessDevice::Ddc { .. } => raw as f64 / max as f64,
+        }
+    }
+
+    fn fraction_to_raw(&self, fraction: f64, max: u64) -> u64 {
+        match self {
+            BrightnessDevice::Backlight(_) => perceived_to_raw(fraction, max),
+            BrightnessDevice::Ddc { .. } => fraction_to_raw(fraction, max),
+        }
     }
 }
 

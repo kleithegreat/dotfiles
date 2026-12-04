@@ -91,7 +91,7 @@ fn run_job(job: ThemeJob, events: &Events) -> crate::Result<Value> {
     match job {
         ThemeJob::Set { key, value, origin } => {
             let outcome = theme::set_theme_key_core(&key, value, origin)?;
-            let state = theme::state_json(&outcome.state);
+            let state = serde_json::to_value(&outcome.state)?;
             if outcome.changed {
                 events.publish(
                     "theme.changed",
@@ -106,7 +106,7 @@ fn run_job(job: ThemeJob, events: &Events) -> crate::Result<Value> {
         }
         ThemeJob::PresetApply { name } => {
             let outcome = theme::apply_preset_core(&name)?;
-            let state = theme::state_json(&outcome.state);
+            let state = serde_json::to_value(&outcome.state)?;
             if !outcome.changed_keys.is_empty() {
                 events.publish(
                     "theme.changed",

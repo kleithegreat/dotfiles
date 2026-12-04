@@ -1,6 +1,15 @@
-use crate::{fs_util::atomic_write, paths};
+use crate::{
+    fs_util::{atomic_write, shell_single_quote},
+    ipc::{self, APPLY_TIMEOUT, DEFAULT_TIMEOUT, RpcRequest},
+    paths,
+};
 use serde_json::{Map, Value};
-use std::{fs, io, path::Path};
+use std::{
+    fs,
+    io::{self, Cursor},
+    path::Path,
+    time::{Duration, UNIX_EPOCH},
+};
 
 pub mod asset_preview;
 pub mod color;
@@ -11,18 +20,42 @@ pub mod schema;
 pub mod targets;
 pub mod wallpaper_browser;
 
-enum CliFailure {
-    Message(String),
-    Reported,
-}
-
-type CliResult<T> = Result<T, CliFailure>;
-
 pub fn run(command: crate::ThemeCommand) -> crate::Result<()> {
-    match run_cli(command) {
-        Ok(()) => Ok(()),
-        Err(CliFailure::Message(message)) => Err(io::Error::other(message).into()),
-        Err(CliFailure::Reported) => Err(io::Error::other("").into()),
+    match command {
+        crate::ThemeCommand::All(wait) => remote_apply("all", None, wait.wait_daemon),
+        crate::ThemeCommand::Sync => cmd_sync(),
+        crate::ThemeCommand::Colors(wait) => remote_apply("colors", None, wait.wait_daemon),
+        crate::ThemeCommand::Wallpaper(wait) => remote_apply("wallpaper", None, wait.wait_daemon),
+        crate::ThemeCommand::Cursor(wait) => remote_apply("cursor", None, wait.wait_daemon),
+        crate::ThemeCommand::Fonts(wait) => remote_apply("fonts", None, wait.wait_daemon),
+        crate::ThemeCommand::Target { name, wait } => {
+            remote_apply("target", Some(name), wait.wait_daemon)
+        }
+        crate::ThemeCommand::Set { key, value, wait } => {
+            remote_set(key, value, wait.wait_daemon)
+        }
+        crate::ThemeCommand::Preset { name, wait } => remote_preset_apply(name, wait.wait_daemon),
+        crate::ThemeCommand::SavePreset {
+            name,
+            payload,
+            wait,
+        } => remote_preset_save(name, payload, wait.wait_daemon),
+        crate::ThemeCommand::DeletePreset { name, wait } => {
+            remote_preset_delete(name, wait.wait_daemon)
+        }
+        crate::ThemeCommand::ListSchemes => cmd_list_schemes(),
+        crate::ThemeCommand::ListWallpapers { json, directory } => {
+            cmd_list_wallpapers(json, directory.as_deref())
+        }
+        crate::ThemeCommand::ListCursors(args) => cmd_list_cursors(args.json),
+        crate::ThemeCommand::ListIcons(args) => cmd_list_icons(args.json),
+        crate::ThemeCommand::ListPresets => cmd_list_presets(),
+        crate::ThemeCommand::Env { scheme } => {
+            print!("{}", render_theme_env(&scheme)?);
+            Ok(())
+        }
+        crate::ThemeCommand::Status(args) => cmd_status(args.json),
+        crate::ThemeCommand::Export => cmd_export(),
     }
 }
 
@@ -54,126 +87,128 @@ pub(crate) fn fnv1a_fingerprint(text: &str) -> String {
     format!("{hash:016x}")
 }
 
-// Writes go through the daemon, the single writer; `sync` is the exception (activation has no session).
-fn run_cli(command: crate::ThemeCommand) -> CliResult<()> {
-    match command {
-        crate::ThemeCommand::All(wait) => remote_apply("all", None, wait.wait_daemon),
-        crate::ThemeCommand::Sync => cmd_sync(),
-        crate::ThemeCommand::Colors(wait) => remote_apply("colors", None, wait.wait_daemon),
-        crate::ThemeCommand::Wallpaper(wait) => remote_apply("wallpaper", None, wait.wait_daemon),
-        crate::ThemeCommand::Cursor(wait) => remote_apply("cursor", None, wait.wait_daemon),
-        crate::ThemeCommand::Fonts(wait) => remote_apply("fonts", None, wait.wait_daemon),
-        crate::ThemeCommand::Target(args) => {
-            remote_apply("target", Some(args.name), args.wait.wait_daemon)
-        }
-        crate::ThemeCommand::Set(args) => remote_set(args),
-        crate::ThemeCommand::Preset(args) => remote_preset_apply(args),
-        crate::ThemeCommand::SavePreset(args) => remote_preset_save(args),
-        crate::ThemeCommand::DeletePreset(args) => remote_preset_delete(args),
-        crate::ThemeCommand::ListSchemes => cmd_list_schemes(),
-        crate::ThemeCommand::ListWallpapers(args) => cmd_list_wallpapers(args),
-        crate::ThemeCommand::ListCursors(args) => cmd_list_cursors(args),
-        crate::ThemeCommand::ListIcons(args) => cmd_list_icons(args),
-        crate::ThemeCommand::ListPresets => cmd_list_presets(),
-        crate::ThemeCommand::Env(args) => cmd_env(&args.scheme),
-        crate::ThemeCommand::Status(args) => cmd_status(args.json),
-        crate::ThemeCommand::Export => cmd_export(),
-    }
+pub(crate) fn file_fingerprint(
+    path: &Path,
+    canonicalize: bool,
+    suffix: &str,
+) -> io::Result<String> {
+    let resolved;
+    let target = if canonicalize {
+        resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        resolved.as_path()
+    } else {
+        path
+    };
+    let metadata = fs::metadata(target)?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .unwrap_or_default();
+    Ok(fnv1a_fingerprint(&format!(
+        "{}:{}:{}:{}:{suffix}",
+        target.to_string_lossy(),
+        metadata.len(),
+        modified.as_secs(),
+        modified.subsec_nanos(),
+    )))
 }
 
-fn remote_apply(scope: &str, target: Option<String>, wait_secs: u64) -> CliResult<()> {
-    let report = crate::ipc::mutate(
-        crate::ipc::RpcRequest::ThemeApply {
+pub(crate) fn write_png(
+    path: &Path,
+    encode: impl FnOnce(&mut Cursor<Vec<u8>>) -> image::ImageResult<()>,
+) -> crate::Result<()> {
+    let mut output = Cursor::new(Vec::new());
+    encode(&mut output)?;
+    atomic_write(path, &output.into_inner())
+}
+
+fn remote_apply(scope: &str, target: Option<String>, wait_secs: u64) -> crate::Result<()> {
+    let report = ipc::mutate(
+        &RpcRequest::ThemeApply {
             scope: scope.to_owned(),
             target,
         },
-        crate::ipc::APPLY_TIMEOUT,
-        std::time::Duration::from_secs(wait_secs),
-    )
-    .map_err(CliFailure::from_error)?;
-
-    finish_apply(serde_json::from_value(report).map_err(CliFailure::from_error)?)
+        APPLY_TIMEOUT,
+        Duration::from_secs(wait_secs),
+    )?;
+    finish_apply(serde_json::from_value(report)?)
 }
 
-fn finish_apply(report: orchestrator::ApplyReport) -> CliResult<()> {
+fn finish_apply(report: orchestrator::ApplyReport) -> crate::Result<()> {
     report.print();
     if report.ok() {
         Ok(())
     } else {
-        Err(CliFailure::Reported)
+        Err(io::Error::other("").into())
     }
 }
 
-fn remote_set(args: crate::SetArgs) -> CliResult<()> {
-    let response: Value = crate::ipc::mutate(
-        crate::ipc::RpcRequest::ThemeSet {
-            key: args.key.clone(),
-            value: Value::String(args.value),
+fn remote_set(key: String, value: String, wait_secs: u64) -> crate::Result<()> {
+    let response: Value = ipc::mutate(
+        &RpcRequest::ThemeSet {
+            key: key.clone(),
+            value: Value::String(value),
         },
-        crate::ipc::APPLY_TIMEOUT,
-        std::time::Duration::from_secs(args.wait.wait_daemon),
-    )
-    .map_err(CliFailure::from_error)?;
+        APPLY_TIMEOUT,
+        Duration::from_secs(wait_secs),
+    )?;
 
-    let committed = response["state"][&args.key].clone();
+    let committed = &response["state"][&key];
     if response["changed"].as_bool() == Some(false) {
         println!(
             "{} is already '{}', nothing to do.",
-            args.key,
-            display_value(&committed)
+            key,
+            display_value(committed)
         );
     } else {
-        println!("Set {} = {}", args.key, committed);
+        println!("Set {} = {}", key, committed);
     }
     Ok(())
 }
 
-fn remote_preset_apply(args: crate::NamedArg) -> CliResult<()> {
-    crate::ipc::mutate::<Value>(
-        crate::ipc::RpcRequest::ThemePresetApply {
-            name: args.name.clone(),
-        },
-        crate::ipc::APPLY_TIMEOUT,
-        std::time::Duration::from_secs(args.wait.wait_daemon),
-    )
-    .map_err(CliFailure::from_error)?;
-    println!("Loaded preset '{}'.", args.name);
+fn remote_preset_apply(name: String, wait_secs: u64) -> crate::Result<()> {
+    ipc::mutate::<Value>(
+        &RpcRequest::ThemePresetApply { name: name.clone() },
+        APPLY_TIMEOUT,
+        Duration::from_secs(wait_secs),
+    )?;
+    println!("Loaded preset '{name}'.");
     Ok(())
 }
 
-fn remote_preset_save(args: crate::SavePresetArgs) -> CliResult<()> {
-    let payload = map_user_err(parse_json_value(&args.payload))?;
-    let response: Value = crate::ipc::mutate(
-        crate::ipc::RpcRequest::ThemePresetSave {
-            name: args.name.clone(),
+fn remote_preset_save(name: String, raw_payload: String, wait_secs: u64) -> crate::Result<()> {
+    let payload: Value = serde_json::from_str(&raw_payload)
+        .map_err(|error| crate::invalid_data(format!("invalid JSON: {error}")))?;
+    let response: Value = ipc::mutate(
+        &RpcRequest::ThemePresetSave {
+            name: name.clone(),
             payload,
         },
-        crate::ipc::DEFAULT_TIMEOUT,
-        std::time::Duration::from_secs(args.wait.wait_daemon),
-    )
-    .map_err(CliFailure::from_error)?;
+        DEFAULT_TIMEOUT,
+        Duration::from_secs(wait_secs),
+    )?;
 
     let count = response["fields"].as_u64().unwrap_or(0);
     let noun = if count == 1 { "field" } else { "fields" };
-    println!("Saved preset '{}' ({} {}).", args.name, count, noun);
+    println!("Saved preset '{name}' ({count} {noun}).");
     Ok(())
 }
 
-fn remote_preset_delete(args: crate::NamedArg) -> CliResult<()> {
-    crate::ipc::mutate::<Value>(
-        crate::ipc::RpcRequest::ThemePresetDelete {
-            name: args.name.clone(),
-        },
-        crate::ipc::DEFAULT_TIMEOUT,
-        std::time::Duration::from_secs(args.wait.wait_daemon),
-    )
-    .map_err(CliFailure::from_error)?;
-    println!("Deleted preset '{}'.", args.name);
+fn remote_preset_delete(name: String, wait_secs: u64) -> crate::Result<()> {
+    ipc::mutate::<Value>(
+        &RpcRequest::ThemePresetDelete { name: name.clone() },
+        DEFAULT_TIMEOUT,
+        Duration::from_secs(wait_secs),
+    )?;
+    println!("Deleted preset '{name}'.");
     Ok(())
 }
 
-fn cmd_sync() -> CliResult<()> {
-    let (state, colors) = load_state_and_colors()?;
+fn cmd_sync() -> crate::Result<()> {
+    let colors_dir = resolve::colors_dir()?;
+    let state = resolve::load_state()?;
+    let colors = resolve::load_colors(&state.color_scheme, &colors_dir)?;
     println!(
         "Syncing theme-managed config ({}-{})...",
         colors.family, colors.variant
@@ -181,9 +216,9 @@ fn cmd_sync() -> CliResult<()> {
     finish_apply(orchestrator::apply_all(&colors, &state, false, true))
 }
 
-fn cmd_list_schemes() -> CliResult<()> {
-    let colors_dir = map_user_err(resolve::colors_dir())?;
-    let schemes = map_user_err(json_file_stems_by_filename(&colors_dir))?;
+fn cmd_list_schemes() -> crate::Result<()> {
+    let colors_dir = resolve::colors_dir()?;
+    let schemes = json_file_stems_by_filename(&colors_dir)?;
     if schemes.is_empty() {
         println!("No color schemes found.");
         return Ok(());
@@ -194,16 +229,10 @@ fn cmd_list_schemes() -> CliResult<()> {
     Ok(())
 }
 
-fn cmd_list_presets() -> CliResult<()> {
-    for preset in map_user_err(resolve::preset_names())? {
+fn cmd_list_presets() -> crate::Result<()> {
+    for preset in resolve::preset_names()? {
         println!("{preset}");
     }
-    Ok(())
-}
-
-fn cmd_env(scheme: &str) -> CliResult<()> {
-    let output = map_user_err(render_theme_env(scheme))?;
-    print!("{output}");
     Ok(())
 }
 
@@ -235,10 +264,6 @@ fn render_named_target(
 fn path_str(path: &Path) -> crate::Result<&str> {
     path.to_str()
         .ok_or_else(|| crate::invalid_data(format!("non-UTF-8 path: {}", path.display())).into())
-}
-
-fn shell_single_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 fn render_theme_env(scheme: &str) -> crate::Result<String> {
@@ -300,91 +325,72 @@ fn render_theme_env(scheme: &str) -> crate::Result<String> {
     ))
 }
 
-fn cmd_list_wallpapers(args: crate::ListWallpapersArgs) -> CliResult<()> {
-    let directory = match args.directory.as_deref() {
-        Some(path) => map_user_err(crate::fs_util::expand_user_path(path))?,
-        None => map_user_err(paths::wallpapers_dir())?,
+fn cmd_list_wallpapers(json: bool, directory: Option<&str>) -> crate::Result<()> {
+    let directory = match directory {
+        Some(path) => crate::fs_util::expand_user_path(path)?,
+        None => paths::wallpapers_dir()?,
     };
+    let items = wallpaper_browser::list_wallpapers(&directory)?;
 
-    let items = map_user_err(wallpaper_browser::list_wallpapers(&directory))?;
-
-    if !args.json {
-        if items.is_empty() {
-            println!("No wallpapers found.");
-            return Ok(());
-        }
-
+    if json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+    } else if items.is_empty() {
+        println!("No wallpapers found.");
+    } else {
         for item in items {
             println!("  {}", item.name);
         }
-        return Ok(());
-    }
-
-    print_json_value(&wallpaper_browser::json_value(&items));
-    Ok(())
-}
-
-fn cmd_list_cursors(args: crate::JsonOutputArgs) -> CliResult<()> {
-    let items = map_user_err(asset_preview::list_cursors())?;
-    if args.json {
-        print_json_value(&map_user_err(serde_json::to_value(&items))?);
-        return Ok(());
-    }
-    for item in items {
-        println!("{}", item.name);
     }
     Ok(())
 }
 
-fn cmd_list_icons(args: crate::JsonOutputArgs) -> CliResult<()> {
-    let items = map_user_err(asset_preview::list_icons())?;
-    if args.json {
-        print_json_value(&map_user_err(serde_json::to_value(&items))?);
-        return Ok(());
+fn cmd_list_cursors(json: bool) -> crate::Result<()> {
+    let items = asset_preview::list_cursors()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+    } else {
+        for item in items {
+            println!("{}", item.name);
+        }
     }
-    for item in items {
-        println!("{}", item.name);
+    Ok(())
+}
+
+fn cmd_list_icons(json: bool) -> crate::Result<()> {
+    let items = asset_preview::list_icons()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+    } else {
+        for item in items {
+            println!("{}", item.name);
+        }
     }
     Ok(())
 }
 
 // Daemon first for a consistent snapshot; the DB directly when it is dead.
-fn read_state_map() -> CliResult<Value> {
-    match crate::ipc::send::<Value>(
-        crate::ipc::RpcRequest::ThemeStatus,
-        crate::ipc::DEFAULT_TIMEOUT,
-    ) {
-        Ok(value) => Ok(value),
-        Err(error) if crate::ipc::socket_unavailable(error.as_ref()) => {
-            Ok(state_json(&map_user_err(resolve::load_state())?))
-        }
-        Err(error) => Err(CliFailure::from_error(error)),
-    }
+fn read_state_map() -> crate::Result<Value> {
+    ipc::query_or(&RpcRequest::ThemeStatus, || {
+        Ok(serde_json::to_value(resolve::load_state()?)?)
+    })
 }
 
 /// Print the current state in seed format, for committing as `styling/state.json`.
-fn cmd_export() -> CliResult<()> {
+fn cmd_export() -> crate::Result<()> {
     let Value::Object(state_map) = read_state_map()? else {
-        return Err(CliFailure::Message(
-            "theme state did not deserialize to an object".to_owned(),
-        ));
+        return Err(io::Error::other("theme state did not deserialize to an object").into());
     };
-
-    let rendered = map_user_err(serde_json::to_string_pretty(&Value::Object(
-        schema::seed_json_map(&state_map),
-    )))?;
-    println!("{rendered}");
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&Value::Object(schema::seed_json_map(&state_map)))?
+    );
     Ok(())
 }
 
-fn cmd_status(json_output: bool) -> CliResult<()> {
+fn cmd_status(json_output: bool) -> crate::Result<()> {
     let state_map = read_state_map()?;
-
     if json_output {
-        println!(
-            "{}",
-            map_user_err(serde_json::to_string_pretty(&state_map))?
-        );
+        println!("{}", serde_json::to_string_pretty(&state_map)?);
         return Ok(());
     }
 
@@ -434,10 +440,6 @@ pub(crate) struct PresetOutcome {
     pub changed_keys: Vec<String>,
 }
 
-pub(crate) fn state_json(state: &schema::ThemeState) -> Value {
-    Value::Object(state.to_ordered_json_map())
-}
-
 struct PreparedPatch {
     new_state: schema::ThemeState,
     changed_keys: Vec<String>,
@@ -456,7 +458,7 @@ fn prepare_state_patch(
         state_map.insert(key.clone(), value.clone());
     }
 
-    let new_state = validated_theme_state(state_map, "theme state")?;
+    let new_state = schema::validate_state_map(state_map, "theme state", true)?;
     Ok(PreparedPatch {
         new_state,
         changed_keys,
@@ -561,7 +563,7 @@ pub(crate) fn apply_preset_core(name: &str) -> crate::Result<PresetOutcome> {
         .into());
     };
 
-    let preset = normalize_theme_patch(preset_value, &format!("preset '{}'", preset_name))?;
+    let preset = normalize_theme_patch(preset_value, &format!("preset '{preset_name}'"))?;
     if preset.is_empty() {
         return Ok(PresetOutcome {
             state: resolve::load_state()?,
@@ -575,12 +577,10 @@ pub(crate) fn apply_preset_core(name: &str) -> crate::Result<PresetOutcome> {
 
 pub(crate) fn save_preset_core(name: &str, payload: Value) -> crate::Result<usize> {
     let preset_name = normalize_preset_name(name)?;
-    let preset = normalize_theme_patch(payload, &format!("preset '{}'", preset_name))?;
-
+    let preset = normalize_theme_patch(payload, &format!("preset '{preset_name}'"))?;
     if preset.is_empty() {
         return Err(crate::invalid_input("preset must include at least one field").into());
     }
-
     let fields = preset.len();
     resolve::save_preset(&preset_name, &Value::Object(preset))?;
     Ok(fields)
@@ -591,7 +591,7 @@ pub(crate) fn delete_preset_core(name: &str) -> crate::Result<()> {
     if !resolve::delete_preset(&preset_name)? {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            format!("preset '{}' not found", preset_name),
+            format!("preset '{preset_name}' not found"),
         )
         .into());
     }
@@ -600,13 +600,6 @@ pub(crate) fn delete_preset_core(name: &str) -> crate::Result<()> {
 
 pub(crate) fn preset_names() -> crate::Result<Vec<String>> {
     resolve::preset_names()
-}
-
-fn load_state_and_colors() -> CliResult<(schema::ThemeState, schema::ColorScheme)> {
-    let colors_dir = map_user_err(resolve::colors_dir())?;
-    let state = map_user_err(resolve::load_state())?;
-    let colors = map_user_err(resolve::load_colors(&state.color_scheme, &colors_dir))?;
-    Ok((state, colors))
 }
 
 fn normalize_theme_patch(value: Value, label: &str) -> crate::Result<Map<String, Value>> {
@@ -618,122 +611,26 @@ fn normalize_theme_patch(value: Value, label: &str) -> crate::Result<Map<String,
     for (key, value) in object {
         normalized.insert(key.clone(), coerce_theme_value(key, value.clone())?);
     }
-
-    Ok(ordered_theme_mapping(&normalized))
-}
-
-fn validated_theme_state(
-    data: Map<String, Value>,
-    label: &str,
-) -> crate::Result<schema::ThemeState> {
-    let missing = schema::field_names()
-        .filter(|name| !data.contains_key(*name))
-        .collect::<Vec<_>>();
-
-    if !missing.is_empty() {
-        return Err(crate::invalid_input(format!(
-            "{label}: missing required keys: {}",
-            missing.join(", ")
-        ))
-        .into());
-    }
-
-    let mut remaining = data;
-    let mut normalized = Map::new();
-    for key in schema::field_names() {
-        let value = remaining
-            .remove(key)
-            .expect("validated_theme_state checked missing known keys");
-        normalized.insert(key.to_owned(), coerce_theme_value(key, value)?);
-    }
-
-    for (key, value) in remaining {
-        normalized.insert(key, value);
-    }
-
-    serde_json::from_value(Value::Object(normalized)).map_err(|error| {
-        crate::invalid_data(format!("Invalid theme state in memory: {error}")).into()
-    })
-}
-
-fn ordered_theme_mapping(data: &Map<String, Value>) -> Map<String, Value> {
-    let mut ordered = Map::new();
-    for key in schema::field_names() {
-        if let Some(value) = data.get(key) {
-            ordered.insert(key.to_owned(), value.clone());
-        }
-    }
-    ordered
+    Ok(schema::field_names()
+        .filter_map(|key| {
+            normalized
+                .get(key)
+                .map(|value| (key.to_owned(), value.clone()))
+        })
+        .collect())
 }
 
 fn coerce_theme_value(key: &str, value: Value) -> crate::Result<Value> {
     let Some(spec) = schema::find_field(key) else {
+        let mut keys: Vec<_> = schema::field_names().collect();
+        keys.sort_unstable();
         return Err(crate::invalid_input(format!(
-            "unknown key '{}'. Valid: {}",
-            key,
-            valid_theme_keys().join(", ")
+            "unknown key '{key}'. Valid: {}",
+            keys.join(", ")
         ))
         .into());
     };
-
-    match spec.kind {
-        schema::FieldKind::Int => {
-            let parsed = match value {
-                Value::Number(ref number) => number.as_i64(),
-                Value::String(ref text) => text.parse::<i64>().ok(),
-                Value::Bool(_) => {
-                    return Err(
-                        crate::invalid_input(format!("'{}' must be an integer", key)).into(),
-                    );
-                }
-                _ => None,
-            };
-            let Some(number) = parsed else {
-                return Err(crate::invalid_input(format!(
-                    "'{}' must be an integer, got {}",
-                    key, value
-                ))
-                .into());
-            };
-            if let Some(min) = spec.min
-                && number < min
-            {
-                return Err(crate::invalid_input(format!(
-                    "'{}' must be at least {min}, got {number}",
-                    key
-                ))
-                .into());
-            }
-            Ok(Value::from(number))
-        }
-        schema::FieldKind::Bool => match value {
-            Value::Bool(value) => Ok(Value::Bool(value)),
-            Value::String(text) => {
-                let lowered = text.to_ascii_lowercase();
-                if matches!(lowered.as_str(), "true" | "on" | "dark" | "yes" | "1") {
-                    Ok(Value::Bool(true))
-                } else if matches!(lowered.as_str(), "false" | "off" | "light" | "no" | "0") {
-                    Ok(Value::Bool(false))
-                } else {
-                    Err(crate::invalid_input(format!(
-                        "'{}' must be a boolean (true/false, on/off, dark/light), got {}",
-                        key,
-                        Value::String(text)
-                    ))
-                    .into())
-                }
-            }
-            other => Err(crate::invalid_input(format!(
-                "'{}' must be a boolean (true/false, on/off, dark/light), got {}",
-                key, other
-            ))
-            .into()),
-        },
-        schema::FieldKind::String => match value {
-            Value::String(text) if !text.is_empty() => Ok(Value::String(text)),
-            _ => Err(crate::invalid_input(format!("'{}' must be a non-empty string", key)).into()),
-        },
-    }
+    schema::validate_field(spec, value, true)
 }
 
 fn normalize_preset_name(name: &str) -> crate::Result<String> {
@@ -772,41 +669,10 @@ pub(crate) fn json_file_stems_by_filename(dir: &Path) -> io::Result<Vec<String>>
     Ok(stems.into_iter().map(|(_, stem)| stem).collect())
 }
 
-fn print_json_value(value: &Value) {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(value).expect("serializing JSON value succeeds")
-    );
-}
-
-fn valid_theme_keys() -> Vec<&'static str> {
-    let mut keys: Vec<_> = schema::field_names().collect();
-    keys.sort_unstable();
-    keys
-}
-
 fn display_value(value: &Value) -> String {
     match value {
         Value::String(value) => value.clone(),
         other => other.to_string(),
-    }
-}
-
-fn parse_json_value(text: &str) -> crate::Result<Value> {
-    serde_json::from_str(text)
-        .map_err(|error| crate::invalid_data(format!("invalid JSON: {error}")).into())
-}
-
-fn map_user_err<T, E>(result: Result<T, E>) -> CliResult<T>
-where
-    E: std::fmt::Display,
-{
-    result.map_err(CliFailure::from_error)
-}
-
-impl CliFailure {
-    fn from_error(error: impl std::fmt::Display) -> Self {
-        Self::Message(format!("error: {error}"))
     }
 }
 

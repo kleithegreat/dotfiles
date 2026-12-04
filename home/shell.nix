@@ -186,38 +186,25 @@ in
     "$HOME/.cargo/bin"
   ];
 
-  programs.starship = {
-    enable = true;
-    enableZshIntegration = true;
-  };
+  programs.starship.enable = true;
 
   programs.zoxide = {
     enable = true;
-    enableZshIntegration = true;
     options = [ "--cmd" "cd" ];
   };
 
   programs.direnv = {
     enable = true;
-    enableZshIntegration = true;
     nix-direnv.enable = true;
     config.global.hide_env_diff = true;
   };
 
   programs.fzf = {
     enable = true;
-    enableZshIntegration = true;
     defaultCommand = "fd --type f --hidden --follow --exclude .git";
     fileWidget.command = "fd --type f --hidden --follow --exclude .git";
     changeDirWidget.command = "fd --type d --hidden --follow --exclude .git";
     defaultOptions = [ "--height=40%" "--layout=reverse" "--border" ];
-  };
-
-  programs.eza = {
-    enable = true;
-    enableZshIntegration = false;
-    icons = "auto";
-    git = true;
   };
 
   programs.bat.enable = true;
@@ -252,6 +239,7 @@ in
       init.defaultBranch = "main";
       pull.rebase = true;
       push.autoSetupRemote = true;
+      credential.helper = lib.getExe' pkgs.gitFull "git-credential-libsecret";
     };
   };
 }

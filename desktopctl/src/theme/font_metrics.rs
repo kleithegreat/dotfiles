@@ -29,6 +29,7 @@ impl Default for MonoFontMetrics {
     }
 }
 
+#[cfg(test)]
 impl MonoFontMetrics {
     pub const fn scaled(scale: f64) -> Self {
         Self {
@@ -521,7 +522,7 @@ mod tests {
         loca.extend_from_slice(&0u16.to_be_bytes()); // gid 0 is empty
         for gid in 1..=max_gid {
             glyf.extend_from_slice(&glyph);
-            loca.extend_from_slice(&((gid as u16 * glyph_units)).to_be_bytes());
+            loca.extend_from_slice(&(gid as u16 * glyph_units).to_be_bytes());
         }
 
         build_sfnt(

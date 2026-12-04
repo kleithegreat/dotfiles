@@ -138,24 +138,16 @@ fn qfont(family: &str, size: f64) -> String {
 }
 
 fn clear_managed_kde_sections(config: &mut IniFile) {
-    let sections = config
-        .section_names()
-        .into_iter()
-        .filter(|section| {
-            section.starts_with("Colors:")
-                || section.starts_with("ColorEffects:")
-                || matches!(section.as_str(), "KDE" | "WM")
-        })
-        .collect::<Vec<_>>();
-    for section in sections {
-        config.remove_section(&section);
-    }
+    config.sections.retain(|section| {
+        !(section.name.starts_with("Colors:")
+            || section.name.starts_with("ColorEffects:")
+            || matches!(section.name.as_str(), "KDE" | "WM"))
+    });
 }
 
 /// `[bg, bg_alt, fg, fg_inactive]` plus the roles every group shares.
 fn kde_color_group(config: &mut IniFile, section: &str, roles: [String; 4], colors: &ColorScheme) {
     let [bg, bg_alt, fg, fg_inactive] = roles;
-    config.ensure_section(section);
     for (key, value) in [
         ("BackgroundNormal", bg),
         ("BackgroundAlternate", bg_alt),
@@ -221,36 +213,36 @@ fn apply_kde_colors(config: &mut IniFile, colors: &ColorScheme) {
     config.set("WM", "inactiveBackground", &rgb(&colors.bg));
     config.set("WM", "inactiveForeground", &rgb(&colors.fg2));
 
+    let bg3 = rgb(&colors.bg3);
     for (section, values) in [
         (
             "ColorEffects:Disabled",
-            vec![
-                ("Color", rgb(&colors.bg3)),
-                ("ColorAmount", "0".to_owned()),
-                ("ColorEffect", "0".to_owned()),
-                ("ContrastAmount", "0.65".to_owned()),
-                ("ContrastEffect", "1".to_owned()),
-                ("IntensityAmount", "0.1".to_owned()),
-                ("IntensityEffect", "2".to_owned()),
-            ],
+            &[
+                ("ColorAmount", "0"),
+                ("ColorEffect", "0"),
+                ("ContrastAmount", "0.65"),
+                ("ContrastEffect", "1"),
+                ("IntensityAmount", "0.1"),
+                ("IntensityEffect", "2"),
+            ][..],
         ),
         (
             "ColorEffects:Inactive",
-            vec![
-                ("ChangeSelectionColor", "true".to_owned()),
-                ("Color", rgb(&colors.bg3)),
-                ("ColorAmount", "0.025".to_owned()),
-                ("ColorEffect", "2".to_owned()),
-                ("ContrastAmount", "0.1".to_owned()),
-                ("ContrastEffect", "2".to_owned()),
-                ("Enable", "false".to_owned()),
-                ("IntensityAmount", "0".to_owned()),
-                ("IntensityEffect", "0".to_owned()),
-            ],
+            &[
+                ("ChangeSelectionColor", "true"),
+                ("ColorAmount", "0.025"),
+                ("ColorEffect", "2"),
+                ("ContrastAmount", "0.1"),
+                ("ContrastEffect", "2"),
+                ("Enable", "false"),
+                ("IntensityAmount", "0"),
+                ("IntensityEffect", "0"),
+            ][..],
         ),
     ] {
+        config.set(section, "Color", &bg3);
         for (key, value) in values {
-            config.set(section, key, &value);
+            config.set(section, key, value);
         }
     }
 }
@@ -314,7 +306,7 @@ fn sync_ktexteditor_config(
         &qfont(&state.mono_font, state.mono_font_size_for(TARGET.name)?),
     );
 
-    if clear_filetree_shading && config.has_section("filetree") {
+    if clear_filetree_shading && config.section("filetree").is_some() {
         config.set("filetree", "shadingEnabled", "false");
         config.remove_option("filetree", "editShade");
         config.remove_option("filetree", "viewShade");
@@ -390,21 +382,6 @@ impl IniFile {
             });
             self.sections.len() - 1
         }
-    }
-
-    fn has_section(&self, name: &str) -> bool {
-        self.section(name).is_some()
-    }
-
-    fn remove_section(&mut self, name: &str) {
-        self.sections.retain(|section| section.name != name);
-    }
-
-    fn section_names(&self) -> Vec<String> {
-        self.sections
-            .iter()
-            .map(|section| section.name.clone())
-            .collect()
     }
 
     fn set(&mut self, section: &str, key: &str, value: &str) {
@@ -508,16 +485,21 @@ UserSetting=keep-me
 DropMe=gone
 ";
         let mut ini = IniFile::parse(raw);
-        assert!(ini.has_section("Colors:Window][Inactive"));
+        assert!(ini.section("Colors:Window][Inactive").is_some());
         ini.set("Colors:Window][Inactive", "ForegroundNormal", "40,50,60");
         ini.remove_option("CustomSection", "DropMe");
         ini.set("Ephemeral", "Temp", "1");
-        ini.remove_section("Ephemeral");
+        ini.sections.retain(|section| section.name != "Ephemeral");
 
         let rendered = ini.render();
         let reparsed = IniFile::parse(&rendered);
+        let section_names = reparsed
+            .sections
+            .iter()
+            .map(|section| section.name.as_str())
+            .collect::<Vec<_>>();
         assert_eq!(
-            reparsed.section_names(),
+            section_names,
             vec!["Colors:Window][Inactive", "CustomSection"]
         );
         assert_eq!(
@@ -549,10 +531,12 @@ DropMe=gone
             "[General]\nShow Full Path=true\n\n[filetree]\nshadingEnabled=true\neditShade=1,2,3\nviewShade=4,5,6\nsortRole=0\n",
         )?;
 
+        let mut state = dummy_state();
+        state.mono_font = "JetBrains Mono Nerd Font".to_owned();
         sync_ktexteditor_config(
             &conf_path,
             &load_repo_colors("tokyo-night"),
-            &dummy_state(),
+            &state,
             true,
         )?;
         let synced = IniFile::parse(&fs::read_to_string(&conf_path)?);
@@ -589,6 +573,7 @@ DropMe=gone
     fn apply_kde_fonts_clamps_smallest_readable_font_to_six() -> crate::Result<()> {
         let mut config = IniFile::default();
         let mut state = dummy_state();
+        state.system_font = "Overpass".to_owned();
         state.font_size = 6;
         state.qt_font_size_offset = 0;
 

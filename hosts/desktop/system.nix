@@ -22,16 +22,8 @@ in
     options nvidia NVreg_TemporaryFilePath=/var/tmp
   '';
 
-  fileSystems."/" = {
-    device = "/dev/disk/by-uuid/431cdfea-3583-453d-b2dd-9a46d01c4a33";
-    fsType = "ext4";
-  };
-
-  fileSystems."/boot/efi" = {
-    device = "/dev/disk/by-uuid/ECCF-6FDB";
-    fsType = "vfat";
-    options = [ "fmask=0077" "dmask=0077" "noauto" "x-systemd.automount" ];
-  };
+  fileSystems."/".device = "/dev/disk/by-uuid/431cdfea-3583-453d-b2dd-9a46d01c4a33";
+  fileSystems."/boot/efi".device = "/dev/disk/by-uuid/ECCF-6FDB";
 
   fileSystems."/mnt/shared" = {
     device = "/dev/disk/by-uuid/426244fd-2b88-4eae-81fe-3466fc631d43";
@@ -43,7 +35,6 @@ in
     ${lib.getExe' config.services.power-profiles-daemon.package "powerprofilesctl"} set performance
   '';
 
-  hardware.graphics.enable = true;
   hardware.nvidia = {
     modesetting.enable = true;
     open = true;
@@ -102,7 +93,6 @@ in
 
   # ── Location ──────────────────────────────────────────────────
   # Stationary: pinned, not geolocated (docs/sun-schedule.md). Ithaca, NY.
-  time.timeZone = "America/New_York";
   environment.sessionVariables.DESKTOPCTL_LOCATION = "42.4440,-76.5019";
 
   # ── Heater ────────────────────────────────────────────────────

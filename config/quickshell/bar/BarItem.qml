@@ -7,6 +7,7 @@ import qs.services as Sys
 Ui.Pressable {
     id: root
 
+    property ShellState shell: null
     property string hint: ""
     // The surface this item opens, published so a keybind can find it.
     property string surface: ""
@@ -18,7 +19,11 @@ Ui.Pressable {
     Component.onCompleted: root.publish()
 
     function publish() {
-        if (surface !== "")
+        if (surface === "")
+            return;
+        if (shell)
+            shell.setOrigin(surface, root.anchorPoint());
+        else
             root.moved(surface, root.anchorPoint());
     }
 
@@ -45,6 +50,9 @@ Ui.Pressable {
 
     onClicked: {
         Sys.Hint.clear();
-        root.activated(root.anchorPoint());
+        if (root.shell && root.surface !== "")
+            root.shell.open(root.surface, root.anchorPoint());
+        else
+            root.activated(root.anchorPoint());
     }
 }

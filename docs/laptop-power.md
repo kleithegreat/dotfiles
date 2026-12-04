@@ -15,8 +15,8 @@
   `pwm1_enable=2` returns `EINVAL` on the 9520, so only a power cycle undoes
   it. Fan aggressiveness is requested through `platform_profile`.
 - A power sample covers an interval spent wholly on battery and awake, so no
-  average mixes in charging or suspend. It credits the class focus time
-  credits ([[focus-time]]), so watts and minutes per app join on one key.
+  average mixes in charging or suspend. It joins battery draw with focus time
+  ([[desktopctl]]), so watts and minutes per app share one key.
 
 ## Quirks
 

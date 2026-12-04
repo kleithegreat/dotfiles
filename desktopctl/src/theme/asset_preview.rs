@@ -1,15 +1,12 @@
-use super::{fnv1a_fingerprint, wallpaper_browser::sanitize_stem};
-use crate::{fs_util::atomic_write, paths};
+use super::{file_fingerprint, wallpaper_browser::sanitize_stem, write_png};
+use crate::paths;
 use image::{ImageFormat, Rgba, RgbaImage};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    env,
     ffi::OsStr,
     fs,
-    io::Cursor,
     path::{Path, PathBuf},
-    time::UNIX_EPOCH,
 };
 
 const XCURSOR_MAGIC: &[u8; 4] = b"Xcur";
@@ -71,38 +68,18 @@ pub(crate) fn list_icons() -> crate::Result<Vec<IconThemeEntry>> {
 }
 
 fn icon_search_dirs() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(xdg_data) = paths::xdg_data_home() {
-        candidates.push(xdg_data.join("icons"));
-    }
+    let mut candidates: Vec<PathBuf> = paths::xdg_data_dirs()
+        .into_iter()
+        .map(|dir| dir.join("icons"))
+        .collect();
     if let Ok(home) = paths::home_dir() {
-        candidates.push(home.join(".icons"));
-        candidates.push(home.join(".nix-profile/share/icons"));
+        candidates.insert(1.min(candidates.len()), home.join(".icons"));
     }
-    if let Ok(user) = env::var("USER")
-        && !user.is_empty()
-    {
-        candidates.push(PathBuf::from(format!(
-            "/etc/profiles/per-user/{user}/share/icons"
-        )));
-    }
-    if let Some(xdg_dirs) = env::var_os("XDG_DATA_DIRS") {
-        for dir in env::split_paths(&xdg_dirs) {
-            if !dir.as_os_str().is_empty() {
-                candidates.push(dir.join("icons"));
-            }
-        }
-    }
-    candidates.push(PathBuf::from("/run/current-system/sw/share/icons"));
 
-    let mut seen = HashSet::new();
-    let mut dirs = Vec::new();
-    for dir in candidates {
-        if dir.is_dir() && seen.insert(dir.clone()) {
-            dirs.push(dir);
-        }
-    }
-    dirs
+    candidates
+        .into_iter()
+        .filter(|dir| dir.is_dir())
+        .collect()
 }
 
 fn list_cursors_in(search_dirs: &[PathBuf]) -> crate::Result<Vec<CursorThemeEntry>> {
@@ -169,21 +146,7 @@ fn ensure_cursor_preview(
     role: &str,
     source: &Path,
 ) -> crate::Result<PathBuf> {
-    let resolved = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
-    let metadata = fs::metadata(&resolved)?;
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .unwrap_or_default();
-    let fingerprint = fnv1a_fingerprint(&format!(
-        "{}:{}:{}:{}:{}",
-        resolved.to_string_lossy(),
-        metadata.len(),
-        modified.as_secs(),
-        modified.subsec_nanos(),
-        CURSOR_TARGET_SIZE
-    ));
+    let fingerprint = file_fingerprint(source, true, &CURSOR_TARGET_SIZE.to_string())?;
     let out_path = cache_dir.join(format!(
         "{}-{fingerprint}-{role}.png",
         sanitize_stem(theme)
@@ -192,12 +155,11 @@ fn ensure_cursor_preview(
         return Ok(out_path);
     }
 
+    let resolved = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let bytes = fs::read(&resolved)?;
     let image = decode_xcursor_best_frame(&bytes, CURSOR_TARGET_SIZE)
         .ok_or_else(|| crate::invalid_data(format!("invalid Xcursor file: {}", source.display())))?;
-    let mut output = Cursor::new(Vec::new());
-    image.write_to(&mut output, ImageFormat::Png)?;
-    atomic_write(&out_path, &output.into_inner())?;
+    write_png(&out_path, |out| image.write_to(out, ImageFormat::Png))?;
     Ok(out_path)
 }
 

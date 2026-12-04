@@ -36,14 +36,11 @@ let
       exec = "${lib.getExe pkgs.hypr-exec} ${command} --new-window %F";
     };
   };
-  mkHostConfigFile = key: fallback:
+  hostHyprFile = file: fallback:
     let
-      relativePath = host.hyprland.${key};
+      path = "${dotfilesPath}/hosts/${host.name}/${file}";
     in
-    if relativePath == null then
-      { text = fallback; }
-    else
-      { source = dotfilesSource relativePath; };
+    if builtins.pathExists path then { source = path; } else { text = fallback; };
 
   # Duplicates in "Open With"; GTK4's all-apps list ignores `NoDisplay`, not `Hidden`.
   hiddenDesktopFiles = [
@@ -90,12 +87,12 @@ let
 in
 {
   xdg.configFile = repoConfigSources // {
-    "hypr/autostart-host.lua" = mkHostConfigFile "autostartHost" "";
-    "hypr/input-devices.lua" = mkHostConfigFile "inputDevices" "";
+    "hypr/autostart-host.lua" = hostHyprFile "autostart.lua" "";
+    "hypr/input-devices.lua" = hostHyprFile "input-devices.lua" "";
     "hypr/monitors.lua" =
-      mkHostConfigFile "monitors"
+      hostHyprFile "monitors.lua"
         "hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\" })\n";
-    "hypr/env-host.lua" = mkHostConfigFile "env" "";
+    "hypr/env-host.lua" = hostHyprFile "env.lua" "";
 
     # The system's portal selection, so no stale user config forces the KDE picker.
     "xdg-desktop-portal/portals.conf".source =

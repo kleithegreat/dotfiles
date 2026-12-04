@@ -148,18 +148,12 @@ QtObject {
     }
 
     // For what the daemon cannot push: a monitor coming or going, or a failed write.
-    readonly property Process _status: Process {
+    readonly property JsonCommand _status: JsonCommand {
         id: status
         command: ["desktopctl", "brightness", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (root._reading !== root._writes)
-                    return;
-                try {
-                    root._ingest(JSON.parse(this.text));
-                } catch (e) {
-                }
-            }
+        onParsed: data => {
+            if (root._reading === root._writes)
+                root._ingest(data);
         }
     }
 

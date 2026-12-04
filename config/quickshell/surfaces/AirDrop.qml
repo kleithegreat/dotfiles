@@ -9,16 +9,7 @@ import qs.services as Sys
 Card {
     id: root
 
-    readonly property string live: Sys.AirDrop.request ? Sys.AirDrop.request.accepted ? "receiving" : "offer" : Sys.AirDrop.delivered ? "delivered" : Sys.AirDrop.share ? "share" : ""
-    // Kept through the exit so the card does not go blank while it leaves.
-    property string step: ""
-
-    onLiveChanged: {
-        if (live !== "")
-            step = live;
-    }
-
-    shown: live !== ""
+    live: Sys.AirDrop.request ? Sys.AirDrop.request.accepted ? "receiving" : "offer" : Sys.AirDrop.delivered ? "delivered" : Sys.AirDrop.share ? "share" : ""
     WlrLayershell.namespace: "quickshell:airdrop"
 
     function describe(files, urls) {

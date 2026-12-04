@@ -14,7 +14,10 @@ let
       ...
     }@args:
     final.buildPythonPackage (
-      (removeAttrs args [
+      {
+        pythonImportsCheck = [ pname ];
+      }
+      // (removeAttrs args [
         "hash"
         "tag"
       ])
@@ -23,6 +26,27 @@ let
         src = prev.pkgs.fetchurl {
           url = "https://files.pythonhosted.org/packages/${tag |> lib.strings.splitString "-" |> lib.lists.head}/${lib.strings.substring 0 1 pname}/${pname}/${pname}-${version}-${tag}.whl";
           inherit hash;
+        };
+      }
+    );
+
+  fetchNativeWheel =
+    {
+      nativeBuildInputs ? [ ],
+      meta ? { },
+      ...
+    }@args:
+    fetchWheel (
+      args
+      // {
+        nativeBuildInputs =
+          (with prev.pkgs; [
+            autoPatchelfHook
+            autoAddDriverRunpath
+          ])
+          ++ nativeBuildInputs;
+        meta = meta // {
+          sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
         };
       }
     );
@@ -37,6 +61,7 @@ let
     fetchWheel {
       pname = "comfyui_workflow_templates_${suffix}";
       inherit version hash;
+      pythonImportsCheck = [ ];
       meta = templatesMeta;
     };
 in
@@ -58,7 +83,6 @@ in
     pname = "comfyui_frontend_package";
     version = "1.59.15";
     hash = "sha256-mdvtLT49hCQJg7v8ucwCOxCv5RsisI1qa4M6jDliGsg=";
-    pythonImportsCheck = [ "comfyui_frontend_package" ];
     meta = {
       description = "Prebuilt ComfyUI web frontend";
       homepage = "https://github.com/Comfy-Org/ComfyUI_frontend";
@@ -92,7 +116,6 @@ in
       comfyui-workflow-templates-media-other
       comfyui-workflow-templates-media-video
     ];
-    pythonImportsCheck = [ "comfyui_workflow_templates" ];
     meta = templatesMeta;
   };
 
@@ -100,7 +123,6 @@ in
     pname = "comfyui_embedded_docs";
     version = "0.5.18";
     hash = "sha256-ZUzSh/MLUrRg17/7TE3k1nIPZ5ru4LHOGn9Gi/JR7ek=";
-    pythonImportsCheck = [ "comfyui_embedded_docs" ];
     meta = {
       description = "Per-node documentation served by the ComfyUI frontend";
       homepage = "https://github.com/Comfy-Org/embedded-docs";
@@ -120,7 +142,6 @@ in
       torchvision
       typing-extensions
     ];
-    pythonImportsCheck = [ "spandrel" ];
     meta = {
       description = "Single-model-per-architecture loader for PyTorch super-resolution models";
       homepage = "https://github.com/chaiNNer-org/spandrel";
@@ -129,68 +150,50 @@ in
   };
 
   # Required by main.py; its .so files dlopen the GPU driver rather than linking it.
-  comfy-aimdo = fetchWheel {
+  comfy-aimdo = fetchNativeWheel {
     pname = "comfy_aimdo";
     version = "0.6.0";
     tag = "cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64";
     hash = "sha256-M2qWoKq+aQxZVYE6ejAT22cKWGkQreeYzaxLCGTrIqw=";
-    nativeBuildInputs = with prev.pkgs; [
-      autoPatchelfHook
-      autoAddDriverRunpath
-    ];
     dependencies = [ final.torch ];
-    pythonImportsCheck = [ "comfy_aimdo" ];
     meta = {
       description = "AI Model Dynamic Offloader for ComfyUI";
       homepage = "https://github.com/Comfy-Org/comfy-aimdo";
       license = lib.licenses.gpl3Only;
-      sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     };
   };
 
   # Optional: ComfyUI degrades to "no fp8/fp4 support" without it.
-  comfy-kitchen = fetchWheel {
+  comfy-kitchen = fetchNativeWheel {
     pname = "comfy_kitchen";
     version = "0.2.42";
     tag = "cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64";
     hash = "sha256-fLX7OJp63oXK381dkHkr7ZenbxEdjFeIQGbhvd8ZU10=";
-    nativeBuildInputs = with prev.pkgs; [
-      autoPatchelfHook
-      autoAddDriverRunpath
-    ];
     buildInputs = [ prev.pkgs.stdenv.cc.cc.lib ];
     # Only the selected backend's object loads, so ROCm's may stay unresolved.
     autoPatchelfIgnoreMissingDeps = [ "libamdhip64.so.7" ];
     dependencies = [ final.torch ];
-    pythonImportsCheck = [ "comfy_kitchen" ];
     meta = {
       description = "Fast kernel library for ComfyUI with multiple compute backends";
       homepage = "https://github.com/Comfy-Org/comfy-kitchen";
       license = lib.licenses.asl20;
-      sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     };
   };
 
   # Optional: ComfyUI skips the GLSL nodes if this import fails.
-  comfy-angle = fetchWheel {
+  comfy-angle = fetchNativeWheel {
     pname = "comfy_angle";
     version = "0.1.1";
     tag = "py3-none-manylinux_2_28_x86_64";
     hash = "sha256-PS/KuThuu7VlPWZpb6i8rTKcHRhS6kth8obqmUhahAo=";
-    nativeBuildInputs = with prev.pkgs; [
-      autoPatchelfHook
-      autoAddDriverRunpath
-    ];
     buildInputs = with prev.pkgs; [
       libglvnd
       stdenv.cc.cc.lib
     ];
-    pythonImportsCheck = [ "comfy_angle" ];
     meta = {
       description = "Redistributable ANGLE libraries";
       homepage = "https://github.com/Comfy-Org/comfy-angle";
       license = lib.licenses.bsd3;
-      sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     };
   };
 }

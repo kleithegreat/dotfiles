@@ -1,4 +1,4 @@
-use super::Target;
+use super::{Target, title_case_kebab};
 use crate::{
     cmd::{dconf_load, dconf_string},
     fs_util::expand_user_path,
@@ -23,25 +23,7 @@ const CURRENT_SCHEME_ID: &str = "desktopctl-current";
 const GENERATED_FILE_PREFIX: &str = "desktopctl-";
 
 fn current_style_scheme_name(scheme_name: &str) -> String {
-    format!(
-        "Desktopctl Current ({})",
-        title_case_scheme_name(scheme_name)
-    )
-}
-
-fn title_case_scheme_name(scheme_name: &str) -> String {
-    scheme_name
-        .split('-')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    format!("Desktopctl Current ({})", title_case_kebab(scheme_name))
 }
 
 fn render_style_scheme(

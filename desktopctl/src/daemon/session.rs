@@ -1,18 +1,20 @@
 //! Owns the session-restore state and records the running session.
 
-use crate::{daemon::server::Events, session};
+use crate::{
+    daemon::{SubsystemHealth, lock_mutex, server::Events},
+    session,
+};
 use futures_util::StreamExt;
 use serde_json::Value;
 use std::{
-    io, mem,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
+    mem,
+    sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::{
+    sync::watch,
+    time::{Instant, MissedTickBehavior},
+};
 
 #[derive(Clone)]
 pub struct SessionController {
@@ -29,11 +31,11 @@ impl SessionController {
     }
 
     pub fn status(&self) -> crate::Result<Value> {
-        Ok(self.lock()?.status())
+        Ok(lock_mutex(&self.state, "session controller")?.status())
     }
 
     pub fn set_automatic(&self, automatic: bool) -> crate::Result<Value> {
-        let mut state = self.lock()?;
+        let mut state = lock_mutex(&self.state, "session controller")?;
         state.automatic = automatic;
         self.commit(&state)
     }
@@ -42,7 +44,7 @@ impl SessionController {
     /// to duplicate.
     pub fn restore(&self, if_automatic: bool) -> crate::Result<Value> {
         let (windows, status) = {
-            let mut state = self.lock()?;
+            let mut state = lock_mutex(&self.state, "session controller")?;
             if if_automatic && !state.automatic {
                 return Ok(state.status());
             }
@@ -59,35 +61,49 @@ impl SessionController {
         self.events.publish("session.changed", status.clone());
         Ok(status)
     }
-
-    fn lock(&self) -> crate::Result<std::sync::MutexGuard<'_, session::State>> {
-        self.state
-            .lock()
-            .map_err(|_| io::Error::other("session controller lock poisoned").into())
-    }
 }
 
 /// Write the window list down whenever it changes, until logind announces a
 /// shutdown: windows that close after that are the system going down, not the
 /// user, and the list from just before must be the one that survives.
-pub fn run(shutdown: Arc<AtomicBool>, halted: Arc<Mutex<bool>>) -> crate::Result<()> {
-    let mut written = None;
+pub async fn run(
+    halted: Arc<Mutex<bool>>,
+    mut shutdown: watch::Receiver<bool>,
+    health: SubsystemHealth,
+) -> crate::Result<()> {
+    let mut written: Option<session::Recording> = None;
+    let period = Duration::from_secs(1);
+    let mut ticks = tokio::time::interval_at(Instant::now() + period, period);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    health.set_running("session recorder");
 
-    while !shutdown.load(Ordering::SeqCst) {
-        thread::sleep(Duration::from_secs(1));
-        let Ok(recording) = session::record() else {
-            continue;
-        };
-        // Held across the write, so no look outlives the announcement.
-        let halted = lock_halt(&halted)?;
-        if *halted || written.as_ref() == Some(&recording) {
-            continue;
+    loop {
+        tokio::select! {
+            changed = shutdown.changed() => {
+                if changed.is_err() || *shutdown.borrow() {
+                    return Ok(());
+                }
+            }
+            _ = ticks.tick() => {
+                let halted = Arc::clone(&halted);
+                let prev = written.clone();
+                if let Some(next) = tokio::task::spawn_blocking(move || -> crate::Result<Option<session::Recording>> {
+                    let Ok(recording) = session::record() else {
+                        return Ok(None);
+                    };
+                    // Held across the write, so no look outlives the announcement.
+                    let halted = lock_mutex(&halted, "session halt")?;
+                    if *halted || prev.as_ref() == Some(&recording) {
+                        return Ok(None);
+                    }
+                    session::persist_recording(&recording)?;
+                    Ok(Some(recording))
+                }).await?? {
+                    written = Some(next);
+                }
+            }
         }
-        session::persist_recording(&recording)?;
-        written = Some(recording);
     }
-
-    Ok(())
 }
 
 #[zbus::proxy(
@@ -135,27 +151,15 @@ pub async fn halt_on_shutdown(
         let start = tokio::select! {
             announcement = announcements.next() => match announcement {
                 Some(announcement) => announcement.args()?.start,
-                None => {
-                    health.set_stopped("session shutdown watch");
-                    return Ok(());
-                }
+                None => return Ok(()),
             },
-            _ = shutdown.changed() => {
-                health.set_stopped("session shutdown watch");
-                return Ok(());
-            }
+            _ = shutdown.changed() => return Ok(()),
         };
-        *lock_halt(&halted)? = start;
+        *lock_mutex(&halted, "session halt")? = start;
         // A cancelled shutdown resumes recording and needs the lock back.
         _delay = match start {
             true => None,
             false => Some(inhibit().await?),
         };
     }
-}
-
-fn lock_halt(halted: &Mutex<bool>) -> crate::Result<std::sync::MutexGuard<'_, bool>> {
-    halted
-        .lock()
-        .map_err(|_| io::Error::other("session halt lock poisoned").into())
 }

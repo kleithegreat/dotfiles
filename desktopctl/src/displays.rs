@@ -376,16 +376,6 @@ pub(crate) fn print_status(status: &DisplayStatus, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// Read-only fallback for a dead daemon, mirroring `hypr input status`.
-pub(crate) fn print_direct_status(json: bool) -> Result<()> {
-    print_status(&status()?, json)
-}
-
-pub(crate) fn print_status_value(value: &serde_json::Value, json: bool) -> Result<()> {
-    let status: DisplayStatus = serde_json::from_value(value.clone())?;
-    print_status(&status, json)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

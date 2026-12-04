@@ -111,13 +111,11 @@ fn warn(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::targets::testsupport::{
-        dummy_colors, dummy_state, load_repo_colors, repo_schemes,
-    };
+    use crate::theme::targets::testsupport::{dummy_state, load_repo_colors, repo_schemes};
 
     #[test]
     fn render_theme_conf_emits_general_section_and_fonts() {
-        let colors = dummy_colors();
+        let colors = load_repo_colors("gruvbox-dark");
         let state = dummy_state();
         let rendered = render_theme_conf(&colors, &state, "");
         assert!(rendered.starts_with("[General]\n"));

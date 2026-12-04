@@ -1,20 +1,18 @@
-use super::fnv1a_fingerprint;
-use crate::{fs_util::atomic_write, paths};
+use super::{file_fingerprint, write_png};
+use crate::paths;
 use image::ImageFormat;
 use image::ImageReader;
 use image::imageops::FilterType;
-use serde_json::{Map, Value};
+use serde::Serialize;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 const PREVIEW_MAX_WIDTH: u32 = 640;
 const PREVIEW_MAX_HEIGHT: u32 = 400;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct WallpaperEntry {
     pub(crate) name: String,
     pub(crate) path: PathBuf,
@@ -99,29 +97,6 @@ fn evict_stale_previews(entries: &[WallpaperEntry]) {
     }
 }
 
-pub(crate) fn json_value(entries: &[WallpaperEntry]) -> Value {
-    let mut items = Vec::with_capacity(entries.len());
-
-    for entry in entries {
-        let mut item = Map::new();
-        item.insert("name".to_owned(), Value::String(entry.name.clone()));
-        item.insert(
-            "path".to_owned(),
-            Value::String(entry.path.to_string_lossy().into_owned()),
-        );
-        item.insert(
-            "preview_path".to_owned(),
-            match &entry.preview_path {
-                Some(path) => Value::String(path.to_string_lossy().into_owned()),
-                None => Value::Null,
-            },
-        );
-        items.push(Value::Object(item));
-    }
-
-    Value::Array(items)
-}
-
 fn ensure_preview(source: &Path) -> crate::Result<PathBuf> {
     let preview_path = preview_path(source)?;
     if preview_path.is_file() {
@@ -130,28 +105,16 @@ fn ensure_preview(source: &Path) -> crate::Result<PathBuf> {
 
     let image = ImageReader::open(source)?.decode()?;
     let preview = image.resize(PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT, FilterType::Lanczos3);
-    let mut output = Cursor::new(Vec::new());
-    preview.write_to(&mut output, ImageFormat::Png)?;
-    atomic_write(&preview_path, &output.into_inner())?;
+    write_png(&preview_path, |out| preview.write_to(out, ImageFormat::Png))?;
     Ok(preview_path)
 }
 
 fn preview_path(source: &Path) -> crate::Result<PathBuf> {
-    let metadata = fs::metadata(source)?;
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .unwrap_or_default();
-    let fingerprint = fnv1a_fingerprint(&format!(
-        "{}:{}:{}:{}:{}:{}",
-        source.to_string_lossy(),
-        metadata.len(),
-        modified.as_secs(),
-        modified.subsec_nanos(),
-        PREVIEW_MAX_WIDTH,
-        PREVIEW_MAX_HEIGHT
-    ));
+    let fingerprint = file_fingerprint(
+        source,
+        false,
+        &format!("{PREVIEW_MAX_WIDTH}:{PREVIEW_MAX_HEIGHT}"),
+    )?;
     let stem = sanitize_stem(
         source
             .file_stem()

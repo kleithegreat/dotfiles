@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Services.SystemTray
 import qs
 import qs.ui as Ui
@@ -50,46 +49,11 @@ Drawer {
                 }
                 onRightClicked: entry.present()
 
-                // Image.status reports Ready for the theme's magenta placeholder; look the name up first.
-                readonly property bool resolvable: {
-                    const source = String(entry.modelData.icon || "");
-                    if (source === "")
-                        return false;
-                    const themed = source.match(/^image:\/\/icon\/([^?]+)/);
-                    if (!themed)
-                        return true;
-                    return Quickshell.iconPath(decodeURIComponent(themed[1]), true) !== "";
-                }
-
-                Image {
-                    id: art
+                Ui.AppIcon {
                     anchors.centerIn: parent
-                    width: Metrics.iconLg
-                    height: Metrics.iconLg
-                    source: entry.resolvable ? entry.modelData.icon : ""
-                    sourceSize.width: Math.round(Metrics.iconLg * Screen.devicePixelRatio)
-                    sourceSize.height: Math.round(Metrics.iconLg * Screen.devicePixelRatio)
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    visible: entry.resolvable && status === Image.Ready
-                }
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: Metrics.iconLg
-                    height: Metrics.iconLg
-                    radius: 4
-                    color: Theme.fillActive
-                    visible: !art.visible
-                    antialiasing: true
-
-                    Ui.Label {
-                        anchors.centerIn: parent
-                        text: (entry.modelData.title || entry.modelData.id || "?").charAt(0).toUpperCase()
-                        role: "caption"
-                        font.weight: Theme.weightSemi
-                        color: Theme.textSecondary
-                    }
+                    size: Metrics.iconLg
+                    iconName: String(entry.modelData.icon || "")
+                    label: entry.modelData.title || entry.modelData.id || "?"
                 }
             }
         }

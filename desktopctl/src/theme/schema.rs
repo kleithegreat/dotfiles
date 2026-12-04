@@ -6,33 +6,6 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Map, Value};
 use std::{fs, io, path::Path};
 
-/// Colors a scheme file must author. The dimmed foreground ramp is absent on
-/// purpose: it is derived by [`dim_ramp`], not transcribed.
-pub const COLOR_FIELD_NAMES: [&str; 22] = [
-    "bg",
-    "bg_dim",
-    "bg1",
-    "bg2",
-    "bg3",
-    "fg",
-    "comment",
-    "red",
-    "green",
-    "yellow",
-    "blue",
-    "purple",
-    "cyan",
-    "orange",
-    "accent",
-    "red_bright",
-    "green_bright",
-    "yellow_bright",
-    "blue_bright",
-    "purple_bright",
-    "cyan_bright",
-    "orange_bright",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
     String,
@@ -130,6 +103,98 @@ pub fn font_field_names() -> impl Iterator<Item = &'static str> {
         .iter()
         .filter(|spec| spec.font_scope)
         .map(|spec| spec.name)
+}
+
+pub fn validate_field(
+    spec: &FieldSpec,
+    value: Value,
+    coerce_strings: bool,
+) -> crate::Result<Value> {
+    let key = spec.name;
+    match spec.kind {
+        FieldKind::Int => {
+            let parsed = match value {
+                Value::Number(ref number) => number.as_i64(),
+                Value::String(ref text) if coerce_strings => text.parse::<i64>().ok(),
+                Value::Bool(_) => {
+                    return Err(crate::invalid_input(format!("'{key}' must be an integer")).into());
+                }
+                _ => None,
+            };
+            let Some(number) = parsed else {
+                return Err(crate::invalid_input(format!(
+                    "'{key}' must be an integer, got {value}"
+                ))
+                .into());
+            };
+            if let Some(min) = spec.min
+                && number < min
+            {
+                return Err(crate::invalid_input(format!(
+                    "'{key}' must be at least {min}, got {number}"
+                ))
+                .into());
+            }
+            Ok(Value::from(number))
+        }
+        FieldKind::Bool => match value {
+            Value::Bool(value) => Ok(Value::Bool(value)),
+            Value::String(text) if coerce_strings => {
+                let lowered = text.to_ascii_lowercase();
+                if matches!(lowered.as_str(), "true" | "on" | "dark" | "yes" | "1") {
+                    Ok(Value::Bool(true))
+                } else if matches!(lowered.as_str(), "false" | "off" | "light" | "no" | "0") {
+                    Ok(Value::Bool(false))
+                } else {
+                    Err(crate::invalid_input(format!(
+                        "'{key}' must be a boolean (true/false, on/off, dark/light), got {}",
+                        Value::String(text)
+                    ))
+                    .into())
+                }
+            }
+            other => Err(crate::invalid_input(format!(
+                "'{key}' must be a boolean (true/false, on/off, dark/light), got {other}"
+            ))
+            .into()),
+        },
+        FieldKind::String => match value {
+            Value::String(text) if !text.is_empty() => Ok(Value::String(text)),
+            _ => Err(crate::invalid_input(format!("'{key}' must be a non-empty string")).into()),
+        },
+    }
+}
+
+pub fn validate_state_map(
+    mut remaining: Map<String, Value>,
+    label: &str,
+    coerce_strings: bool,
+) -> crate::Result<ThemeState> {
+    let missing = field_names()
+        .filter(|name| !remaining.contains_key(*name))
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return Err(crate::invalid_input(format!(
+            "{label}: missing required keys: {}",
+            missing.join(", ")
+        ))
+        .into());
+    }
+
+    let mut normalized = Map::new();
+    for spec in THEME_FIELDS {
+        let value = remaining
+            .remove(spec.name)
+            .expect("validate_state_map checked missing known keys");
+        normalized.insert(
+            spec.name.to_owned(),
+            validate_field(spec, value, coerce_strings)?,
+        );
+    }
+    normalized.extend(remaining);
+
+    serde_json::from_value(Value::Object(normalized))
+        .map_err(|error| crate::invalid_data(format!("Invalid {label}: {error}")).into())
 }
 
 /// The only source of defaults; there is no compiled fallback.
@@ -329,10 +394,6 @@ fn terminal_palette(colors: &NamedColors, fg2: &str) -> [String; 16] {
 }
 
 impl ColorScheme {
-    pub fn known_color_fields() -> &'static [&'static str] {
-        &COLOR_FIELD_NAMES
-    }
-
     pub fn is_dark(&self) -> bool {
         self.appearance == ColorSchemeAppearance::Dark
     }
@@ -390,6 +451,32 @@ impl<'de> Deserialize<'de> for ColorScheme {
         D: Deserializer<'de>,
     {
         let wire = ColorSchemeWire::deserialize(deserializer)?;
+        for hex in [
+            &wire.colors.bg,
+            &wire.colors.bg_dim,
+            &wire.colors.bg1,
+            &wire.colors.bg2,
+            &wire.colors.bg3,
+            &wire.colors.fg,
+            &wire.colors.comment,
+            &wire.colors.red,
+            &wire.colors.green,
+            &wire.colors.yellow,
+            &wire.colors.blue,
+            &wire.colors.purple,
+            &wire.colors.cyan,
+            &wire.colors.orange,
+            &wire.colors.accent,
+            &wire.colors.red_bright,
+            &wire.colors.green_bright,
+            &wire.colors.yellow_bright,
+            &wire.colors.blue_bright,
+            &wire.colors.purple_bright,
+            &wire.colors.cyan_bright,
+            &wire.colors.orange_bright,
+        ] {
+            parse_hex(hex).map_err(de::Error::custom)?;
+        }
         let ramp = dim_ramp(&wire.colors.fg, &wire.colors.bg).map_err(de::Error::custom)?;
         let palette = terminal_palette(&wire.colors, &ramp.fg2);
         Ok(Self {
@@ -501,7 +588,7 @@ impl ThemeState {
         })
     }
 
-    pub fn font_size_offset_for(&self, target_name: &str) -> crate::Result<i64> {
+    pub fn font_size_for(&self, target_name: &str) -> crate::Result<i64> {
         let offset = match target_name {
             "quickshell" => self.quickshell_font_size_offset,
             "gtk" => self.gtk_font_size_offset,
@@ -513,22 +600,19 @@ impl ThemeState {
                 .into());
             }
         };
-        Ok(offset)
+        Ok(self.font_size + offset)
     }
 
-    pub fn font_size_for(&self, target_name: &str) -> crate::Result<i64> {
-        Ok(self.font_size + self.font_size_offset_for(target_name)?)
-    }
-
-    pub fn mono_font_size_offset_for(&self, target_name: &str) -> crate::Result<i64> {
-        let offset = match target_name {
-            "alacritty" => self.alacritty_mono_font_size_offset,
-            "ghostty" => self.ghostty_mono_font_size_offset,
-            "gtk" => self.gtk_mono_font_size_offset,
-            "neovide" => self.neovide_mono_font_size_offset,
-            "qt" => self.qt_mono_font_size_offset,
-            "vscode" => self.vscode_mono_font_size_offset,
-            "zed" => self.zed_mono_font_size_offset,
+    pub fn mono_font_size_for(&self, target_name: &str) -> crate::Result<f64> {
+        use crate::theme::font_metrics::FontUnit;
+        let (offset, unit) = match target_name {
+            "alacritty" => (self.alacritty_mono_font_size_offset, FontUnit::Points),
+            "ghostty" => (self.ghostty_mono_font_size_offset, FontUnit::Points),
+            "gtk" => (self.gtk_mono_font_size_offset, FontUnit::Points),
+            "neovide" => (self.neovide_mono_font_size_offset, FontUnit::Points),
+            "qt" => (self.qt_mono_font_size_offset, FontUnit::Points),
+            "vscode" => (self.vscode_mono_font_size_offset, FontUnit::Pixels),
+            "zed" => (self.zed_mono_font_size_offset, FontUnit::Pixels),
             _ => {
                 return Err(crate::invalid_input(format!(
                     "Unknown mono font size target: {target_name}"
@@ -536,27 +620,11 @@ impl ThemeState {
                 .into());
             }
         };
-        Ok(offset)
-    }
-
-    pub fn mono_font_unit_for(target_name: &str) -> crate::Result<crate::theme::font_metrics::FontUnit> {
-        use crate::theme::font_metrics::FontUnit;
-        match target_name {
-            "vscode" | "zed" => Ok(FontUnit::Pixels),
-            "alacritty" | "ghostty" | "gtk" | "neovide" | "qt" => Ok(FontUnit::Points),
-            _ => Err(crate::invalid_input(format!(
-                "Unknown mono font size target: {target_name}"
-            ))
-            .into()),
-        }
-    }
-
-    pub fn mono_font_size_for(&self, target_name: &str) -> crate::Result<f64> {
-        let base = self.mono_font_size + self.mono_font_size_offset_for(target_name)?;
         let metrics = self.mono_font_metrics.unwrap_or_default();
-        let unit = Self::mono_font_unit_for(target_name)?;
         Ok(crate::theme::font_metrics::scale_font_size(
-            base, metrics, unit,
+            self.mono_font_size + offset,
+            metrics,
+            unit,
         ))
     }
 
@@ -571,29 +639,13 @@ impl ThemeState {
 
 #[cfg(test)]
 mod dim_ramp_tests {
-    use super::ColorScheme;
     use crate::theme::color::relative_luminance;
-    use std::{fs, path::PathBuf};
-
-    fn every_scheme() -> Vec<(String, ColorScheme)> {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../styling/colors");
-        let mut schemes = Vec::new();
-        for entry in fs::read_dir(dir).expect("styling/colors is readable") {
-            let path = entry.expect("readable entry").path();
-            if path.extension().is_none_or(|ext| ext != "json") {
-                continue;
-            }
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let text = fs::read_to_string(&path).expect("scheme is readable");
-            schemes.push((name, serde_json::from_str(&text).expect("scheme parses")));
-        }
-        assert!(!schemes.is_empty(), "expected scheme files on disk");
-        schemes
-    }
+    use crate::theme::targets::testsupport::{load_repo_colors, repo_schemes};
 
     #[test]
     fn every_scheme_dims_monotonically_from_fg() {
-        for (name, scheme) in every_scheme() {
+        for name in repo_schemes() {
+            let scheme = load_repo_colors(&name);
             let ramp = [
                 &scheme.fg,
                 &scheme.fg2,

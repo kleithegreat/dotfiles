@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::{Command, Output},
 };
 
 use crate::Result;
@@ -44,24 +43,11 @@ pub(crate) enum InputSetting {
     TouchpadScrollFactor,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum LidSwitchState {
     Open,
     Closed,
     Sync,
-}
-
-impl LidSwitchState {
-    pub(crate) fn parse(value: &str) -> Result<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "open" => Ok(Self::Open),
-            "closed" => Ok(Self::Closed),
-            "sync" => Ok(Self::Sync),
-            _ => Err(
-                crate::invalid_input("lid switch state must be 'open', 'closed', or 'sync'").into(),
-            ),
-        }
-    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -266,11 +252,12 @@ pub(crate) fn set_input_value(setting: InputSetting, value: &str) -> Result<Inpu
         }
     }
 
-    if input_setting_value(&current, setting) == input_setting_value(&next, setting) {
+    if input_setting_value(&current, setting, false) == input_setting_value(&next, setting, false)
+    {
         return Ok(current);
     }
 
-    set_config(setting.keyword(), &input_setting_lua_value(&next, setting))?;
+    set_config(setting.keyword(), &input_setting_value(&next, setting, true))?;
     persist_input_runtime_state(&next)?;
 
     Ok(next)
@@ -278,20 +265,19 @@ pub(crate) fn set_input_value(setting: InputSetting, value: &str) -> Result<Inpu
 
 /// Query Hyprland for the currently active window.
 pub(crate) fn active_window() -> Result<WindowInfo> {
-    let output = hyprctl_output(&["activewindow", "-j"])?;
-    Ok(serde_json::from_slice(&output.stdout)?)
+    query("activewindow")
 }
 
 /// Run `hyprctl dispatch <lua>`, where `lua` is an `hl.dsp.*` expression.
 pub(crate) fn dispatch(lua: &str) -> Result<()> {
-    let output = hyprctl_output(&["dispatch", lua])?;
-    check_lua_output(&output.stdout, &format!("hyprctl dispatch {lua}"))
+    let stdout = crate::cmd::output(["hyprctl", "dispatch", lua])?;
+    check_lua_output(&stdout, &format!("hyprctl dispatch {lua}"))
 }
 
 /// Run `hyprctl eval <lua>`.
 pub(crate) fn eval(lua: &str) -> Result<()> {
-    let output = hyprctl_output(&["eval", lua])?;
-    check_lua_output(&output.stdout, &format!("hyprctl eval {lua}"))
+    let stdout = crate::cmd::output(["hyprctl", "eval", lua])?;
+    check_lua_output(&stdout, &format!("hyprctl eval {lua}"))
 }
 
 /// Set one runtime config value by its `:`-separated option path, e.g.
@@ -333,13 +319,12 @@ fn dispatch_batch(commands: &[String]) -> Result<()> {
         .map(|command| format!("dispatch {command}"))
         .collect::<Vec<_>>()
         .join(" ; ");
-    let output = hyprctl_output(&["--batch", batch.as_str()])?;
-    check_lua_output(&output.stdout, &format!("hyprctl --batch {batch}"))
+    let stdout = crate::cmd::output(["hyprctl", "--batch", batch.as_str()])?;
+    check_lua_output(&stdout, &format!("hyprctl --batch {batch}"))
 }
 
 /// Fail on a Lua error hyprctl reported on stdout: it exits 0 either way.
-fn check_lua_output(stdout: &[u8], context: &str) -> Result<()> {
-    let stdout = String::from_utf8_lossy(stdout);
+fn check_lua_output(stdout: &str, context: &str) -> Result<()> {
     if !stdout
         .lines()
         .any(|line| line.trim_start().starts_with("error"))
@@ -563,24 +548,25 @@ fn orphaned_pinned_workspaces(monitors: &[MonitorInfo], rules: &[WorkspaceRuleIn
         .collect()
 }
 
+fn query<T: serde::de::DeserializeOwned>(subcmd: &str) -> Result<T> {
+    let stdout = crate::cmd::output(["hyprctl", subcmd, "-j"])?;
+    Ok(serde_json::from_str(&stdout)?)
+}
+
 pub(crate) fn query_monitors() -> Result<Vec<MonitorInfo>> {
-    let output = hyprctl_output(&["monitors", "-j"])?;
-    Ok(serde_json::from_slice(&output.stdout)?)
+    query("monitors")
 }
 
 pub(crate) fn query_windows() -> Result<Vec<WindowInfo>> {
-    let output = hyprctl_output(&["clients", "-j"])?;
-    Ok(serde_json::from_slice(&output.stdout)?)
+    query("clients")
 }
 
 fn query_workspaces() -> Result<Vec<WorkspaceInfo>> {
-    let output = hyprctl_output(&["workspaces", "-j"])?;
-    Ok(serde_json::from_slice(&output.stdout)?)
+    query("workspaces")
 }
 
 fn query_workspace_rules() -> Result<Vec<WorkspaceRuleInfo>> {
-    let output = hyprctl_output(&["workspacerules", "-j"])?;
-    Ok(serde_json::from_slice(&output.stdout)?)
+    query("workspacerules")
 }
 
 fn strip_commas(value: &str) -> String {
@@ -681,7 +667,7 @@ fn apply_optional_input_state_file(path: &Path, state: &mut InputState) -> Resul
 /// Read one `key = value,` field out of a flat generated Lua data table.
 /// Values are returned with surrounding quotes stripped. The generators only
 /// ever emit one scalar field per line, so a real Lua parser would be overkill.
-fn parse_lua_table_field(line: &str) -> Option<(&str, &str)> {
+pub(crate) fn parse_lua_table_field(line: &str) -> Option<(&str, &str)> {
     let line = line.split("--").next().unwrap_or("").trim();
     let (key, value) = line.split_once('=')?;
 
@@ -746,22 +732,13 @@ fn render_input_runtime_state(state: &InputState) -> String {
     )
 }
 
-fn input_setting_value(state: &InputState, setting: InputSetting) -> String {
+fn input_setting_value(state: &InputState, setting: InputSetting, quoted: bool) -> String {
     match setting {
         InputSetting::Sensitivity => format_decimal(state.sensitivity),
+        InputSetting::AccelProfile if quoted => lua_str(state.accel_profile.as_str()),
         InputSetting::AccelProfile => state.accel_profile.as_str().to_owned(),
         InputSetting::ScrollFactor => format_decimal(state.scroll_factor),
         InputSetting::TouchpadScrollFactor => format_decimal(state.touchpad_scroll_factor),
-    }
-}
-
-/// The same value as a Lua literal: numbers bare, the accel profile quoted.
-fn input_setting_lua_value(state: &InputState, setting: InputSetting) -> String {
-    match setting {
-        InputSetting::Sensitivity
-        | InputSetting::ScrollFactor
-        | InputSetting::TouchpadScrollFactor => input_setting_value(state, setting),
-        InputSetting::AccelProfile => lua_str(state.accel_profile.as_str()),
     }
 }
 
@@ -850,15 +827,6 @@ pub(crate) fn lua_str(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-fn hyprctl_output(args: &[&str]) -> Result<Output> {
-    let output = Command::new("hyprctl").args(args).output()?;
-    if output.status.success() {
-        return Ok(output);
-    }
-
-    Err(crate::cmd::command_error(&format!("hyprctl {}", args.join(" ")), &output).into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -880,10 +848,10 @@ mod tests {
     #[test]
     fn dispatch_errors_are_read_off_stdout() {
         // hyprctl exits 0 on Lua errors; the `error:` line is the only signal.
-        assert!(check_lua_output(b"ok\n", "cmd").is_ok());
-        assert!(check_lua_output(b"ok\n\nok\n", "cmd").is_ok());
-        assert!(check_lua_output(b"error: ')' expected near '2'\n", "cmd").is_err());
-        assert!(check_lua_output(b"ok\n\nerror: boom\n", "cmd").is_err());
+        assert!(check_lua_output("ok\n", "cmd").is_ok());
+        assert!(check_lua_output("ok\n\nok\n", "cmd").is_ok());
+        assert!(check_lua_output("error: ')' expected near '2'\n", "cmd").is_err());
+        assert!(check_lua_output("ok\n\nerror: boom\n", "cmd").is_err());
     }
 
     #[test]

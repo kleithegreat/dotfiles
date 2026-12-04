@@ -32,6 +32,11 @@
 
   # desktopctl's wallpaper catalog ([[theming]]).
   xdg.dataFile.wallpapers.source = pkgs.wallpapers;
+  # Linked file by file: desktopctl's qt target writes tokens.css beside the stylesheet.
+  xdg.dataFile."union/styles/desktopctl" = {
+    source = "${pkgs.union-style}/share/union/styles/desktopctl";
+    recursive = true;
+  };
 
   home.packages = [ pkgs.nautilus-python ];
   # Nautilus reads one extension directory; the profile's holds its own and nautilus-python's.

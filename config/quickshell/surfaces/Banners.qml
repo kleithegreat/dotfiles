@@ -137,22 +137,14 @@ PanelWindow {
                         Layout.fillWidth: true
                         spacing: Metrics.s3
 
-                        Ui.Card {
+                        Ui.Thumbnail {
                             Layout.preferredWidth: 40
                             Layout.preferredHeight: 40
                             Layout.alignment: Qt.AlignTop
                             radius: Metrics.rControl
-                            clip: true
+                            cache: false
+                            source: card.item?.image ?? ""
                             visible: (card.item?.image ?? "") !== ""
-
-                            Image {
-                                anchors.fill: parent
-                                source: card.item?.image ?? ""
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: false
-                                smooth: true
-                            }
                         }
 
                         ColumnLayout {

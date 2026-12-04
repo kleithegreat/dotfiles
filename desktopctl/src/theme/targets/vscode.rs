@@ -6,8 +6,8 @@ use crate::{
         schema::{ColorScheme, ThemeState},
     },
 };
-use rusqlite::{Connection, params};
-use serde_json::{Map, Value};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
 use std::path::Path;
 
 pub const TARGET: Target = Target::concat(
@@ -42,32 +42,22 @@ fn terminal_font_family(name: &str) -> String {
 
 pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<String> {
     let font_size = font_metrics::json_font_size(state.mono_font_size_for(TARGET.name)?);
-
-    let mut root = Map::new();
-    root.insert(
-        "workbench.colorTheme".to_owned(),
-        Value::String(colors.app_themes.vscode.name.clone()),
-    );
-    root.insert(
-        "workbench.iconTheme".to_owned(),
-        Value::String(colors.vscode_icon_theme().to_owned()),
-    );
-    if colors.vscode_icon_theme() == ColorScheme::FALLBACK_VSCODE_ICON_THEME {
-        root.insert(
+    let mut root = json!({
+        "workbench.colorTheme": colors.app_themes.vscode.name,
+        "workbench.iconTheme": colors.vscode_icon_theme(),
+        "editor.fontFamily": state.mono_font,
+        "editor.fontSize": font_size,
+        "terminal.integrated.fontFamily": terminal_font_family(&state.mono_font),
+        "terminal.integrated.fontSize": font_size,
+    });
+    if colors.vscode_icon_theme() == ColorScheme::FALLBACK_VSCODE_ICON_THEME
+        && let Some(obj) = root.as_object_mut()
+    {
+        obj.insert(
             "material-icon-theme.folders.color".to_owned(),
             Value::String(colors.accent.clone()),
         );
     }
-    root.insert(
-        "editor.fontFamily".to_owned(),
-        Value::String(state.mono_font.clone()),
-    );
-    root.insert("editor.fontSize".to_owned(), font_size.clone());
-    root.insert(
-        "terminal.integrated.fontFamily".to_owned(),
-        Value::String(terminal_font_family(&state.mono_font)),
-    );
-    root.insert("terminal.integrated.fontSize".to_owned(), font_size);
 
     Ok(serde_json::to_string_pretty(&root)?)
 }
@@ -91,37 +81,31 @@ fn enable_extensions_in_db(
 
     let connection = Connection::open(db_path)?;
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    let row = connection.query_row(
-        "SELECT value FROM ItemTable WHERE key = ?",
-        params!["extensionsIdentifiers/disabled"],
-        |row| row.get::<_, String>(0),
-    );
-
-    let disabled = match row {
-        Ok(value) => value,
-        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-
-    let disabled_value: Value = serde_json::from_str(&disabled)?;
-    let Value::Array(entries) = disabled_value else {
+    let Some(disabled) = connection
+        .query_row(
+            "SELECT value FROM ItemTable WHERE key = ?",
+            params!["extensionsIdentifiers/disabled"],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    else {
         return Ok(());
     };
 
+    let Ok(Value::Array(mut entries)) = serde_json::from_str::<Value>(&disabled) else {
+        return serde_json::from_str::<Value>(&disabled).map(|_| ()).map_err(Into::into);
+    };
+
     let mut enabled = Vec::new();
-    let mut updated = Vec::with_capacity(entries.len());
-    for entry in entries {
+    entries.retain(|entry| {
         match entry.get("id").and_then(Value::as_str) {
-            Some(id)
-                if extension_ids
-                    .iter()
-                    .any(|wanted| id.eq_ignore_ascii_case(wanted)) =>
-            {
+            Some(id) if extension_ids.iter().any(|w| id.eq_ignore_ascii_case(w)) => {
                 enabled.push(id.to_owned());
+                false
             }
-            _ => updated.push(entry),
+            _ => true,
         }
-    }
+    });
 
     if enabled.is_empty() {
         return Ok(());
@@ -130,7 +114,7 @@ fn enable_extensions_in_db(
     connection.execute(
         "UPDATE ItemTable SET value = ? WHERE key = ?",
         params![
-            serde_json::to_string(&updated)?,
+            serde_json::to_string(&entries)?,
             "extensionsIdentifiers/disabled"
         ],
     )?;
@@ -148,7 +132,7 @@ mod tests {
         theme::{
             font_metrics::MonoFontMetrics,
             schema::ColorScheme,
-            targets::testsupport::{dummy_colors, dummy_state, load_repo_colors},
+            targets::testsupport::{dummy_state, load_repo_colors},
         },
     };
     use rusqlite::{Connection, params};
@@ -286,7 +270,8 @@ mod tests {
             let mut state = dummy_state();
             state.mono_font = family.to_owned();
             state.mono_font_metrics = Some(MonoFontMetrics::scaled(0.55 / 0.518));
-            let output = generate(&dummy_colors(), &state).expect("vscode settings generate");
+            let output = generate(&load_repo_colors("gruvbox-dark"), &state)
+                .expect("vscode settings generate");
             let parsed: Value = serde_json::from_str(&output).expect("valid JSON");
             assert_eq!(parsed["editor.fontFamily"], family);
             assert_eq!(

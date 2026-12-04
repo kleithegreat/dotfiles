@@ -52,7 +52,6 @@ pub async fn run(
         let wallpaper = tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
-                    health.set_stopped("monitor watcher");
                     return Ok(());
                 }
                 continue;
@@ -71,10 +70,7 @@ pub async fn run(
                 }
                 Ok(HyprEvent::Line(_)) => continue,
                 Err(broadcast::error::RecvError::Lagged(_)) => true,
-                Err(broadcast::error::RecvError::Closed) => {
-                    health.set_stopped("monitor watcher");
-                    return Ok(());
-                }
+                Err(broadcast::error::RecvError::Closed) => return Ok(()),
             }
         };
 
@@ -91,7 +87,6 @@ pub async fn run(
         tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
-                    health.set_stopped("monitor watcher");
                     return Ok(());
                 }
             }

@@ -78,35 +78,8 @@ pub fn run(command: crate::NightLightCommand) -> crate::Result<()> {
         crate::NightLightCommand::On(args) => cmd_set_mode(NightLightMode::On, args.temp),
         crate::NightLightCommand::Off(args) => cmd_set_mode(NightLightMode::Off, args.temp),
         crate::NightLightCommand::Auto(args) => cmd_set_mode(NightLightMode::Auto, args.temp),
-        crate::NightLightCommand::Toggle => cmd_toggle(),
+        crate::NightLightCommand::Toggle => cmd_mutate(&RpcRequest::NightLightToggle),
     }
-}
-
-pub fn request_status() -> crate::Result<NightLightStatus> {
-    match ipc::send::<NightLightStatus>(RpcRequest::NightLightStatus, ipc::DEFAULT_TIMEOUT) {
-        Ok(status) => Ok(status),
-        Err(error) if ipc::socket_unavailable(error.as_ref()) => fallback_status(),
-        Err(error) => Err(error),
-    }
-}
-
-pub fn request_mode(
-    mode: NightLightMode,
-    temperature: Option<i32>,
-) -> crate::Result<NightLightStatus> {
-    ipc::mutate(
-        RpcRequest::NightLightSet { mode, temperature },
-        ipc::DEFAULT_TIMEOUT,
-        Duration::ZERO,
-    )
-}
-
-pub fn request_toggle() -> crate::Result<NightLightStatus> {
-    ipc::mutate(
-        RpcRequest::NightLightToggle,
-        ipc::DEFAULT_TIMEOUT,
-        Duration::ZERO,
-    )
 }
 
 pub(crate) fn normalize_temperature(value: i32) -> crate::Result<i32> {
@@ -180,7 +153,7 @@ pub(crate) fn current_dark_hint() -> crate::Result<bool> {
 }
 
 fn cmd_status(json_output: bool) -> crate::Result<()> {
-    let status = request_status()?;
+    let status = ipc::query_or(&RpcRequest::NightLightStatus, fallback_status)?;
     if json_output {
         println!("{}", serde_json::to_string(&status)?);
         return Ok(());
@@ -200,18 +173,11 @@ fn cmd_status(json_output: bool) -> crate::Result<()> {
 }
 
 fn cmd_set_mode(mode: NightLightMode, temperature: Option<i32>) -> crate::Result<()> {
-    let status = request_mode(mode, temperature)?;
-    print_set_mode_summary(status);
-    Ok(())
+    cmd_mutate(&RpcRequest::NightLightSet { mode, temperature })
 }
 
-fn cmd_toggle() -> crate::Result<()> {
-    let status = request_toggle()?;
-    print_set_mode_summary(status);
-    Ok(())
-}
-
-fn print_set_mode_summary(status: NightLightStatus) {
+fn cmd_mutate(request: &RpcRequest) -> crate::Result<()> {
+    let status: NightLightStatus = ipc::mutate(request, ipc::DEFAULT_TIMEOUT, Duration::ZERO)?;
     let temperature = status
         .temperature
         .map(|value| format!("{value}K"))
@@ -221,6 +187,7 @@ fn print_set_mode_summary(status: NightLightStatus) {
         status.mode.as_str(),
         status.running
     );
+    Ok(())
 }
 
 fn fallback_status() -> crate::Result<NightLightStatus> {

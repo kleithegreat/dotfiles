@@ -4,10 +4,8 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     readonly property string current: Sys.Appearance.value("wallpaper", "")
     readonly property var currentEntry: {
@@ -24,14 +22,9 @@ Ui.Scroll {
         return raw.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
     }
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
-
-        Ui.Card {
-            Layout.fillWidth: true
-            implicitHeight: hero.implicitHeight + Metrics.s3 * 2
+    Ui.Card {
+        Layout.fillWidth: true
+        implicitHeight: hero.implicitHeight + Metrics.s3 * 2
 
             RowLayout {
                 id: hero
@@ -99,20 +92,18 @@ Ui.Scroll {
             Repeater {
                 model: Sys.Appearance.wallpapers
 
-                Ui.Pressable {
+                Ui.OptionCard {
                     id: option
 
                     required property var modelData
                     readonly property string path: option.modelData.path
                     // The 640x400 preview, or the original (up to 35 MB) when it failed.
                     readonly property string thumbnail: option.modelData.preview_path || option.modelData.path
-                    readonly property bool selected: root.current === option.path
 
+                    selected: root.current === option.path
+                    showBackground: false
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.round(width * 10 / 16)
-                    radius: Metrics.rCard
-                    showFill: false
-                    pressScale: 0.98
                     onClicked: Sys.Appearance.set("wallpaper", option.path)
 
                     Ui.Thumbnail {
@@ -123,24 +114,7 @@ Ui.Scroll {
                     }
 
                     Rectangle {
-                        anchors.fill: parent
-                        radius: Metrics.rCard
-                        color: option.pressed ? Theme.fillPress : option.hovered ? Theme.fillHover : "transparent"
-                        border.width: option.selected ? 2 : Metrics.hairline
-                        border.color: option.selected ? Theme.accent : Theme.separator
-                        antialiasing: true
-
-                        Behavior on color {
-                            Ui.Tint {}
-                        }
-                        Behavior on border.color {
-                            Ui.Tint {
-                                duration: Motion.quick
-                            }
-                        }
-                    }
-
-                    Rectangle {
+                        z: 11
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         anchors.margins: Metrics.s2
@@ -161,5 +135,4 @@ Ui.Scroll {
                 }
             }
         }
-    }
 }

@@ -5,110 +5,86 @@ let
   # Parents off, and the children nixpkgs sets under them unset (docs/nix.md).
   trim = { off, orphans ? [ ] }:
     genAttrs off (_: lib.mkForce lib.kernel.no) // genAttrs orphans (_: lib.mkForce lib.kernel.unset);
+  trimPatch = name: structuredExtraConfig: {
+    inherit name structuredExtraConfig;
+    patch = null;
+  };
 in
 {
   boot.initrd.availableKernelModules = [ "xhci_pci" "thunderbolt" "vmd" "nvme" "rtsx_pci_sdmmc" ];
   boot.kernelPatches = [
-    {
-      # Other GPUs and server/VM display drivers; xe only autoloaded for its device ID.
-      name = "laptop-trim-gpus";
-      patch = null;
-      structuredExtraConfig = trim {
-        off = [
-          "DRM_AMDGPU" "DRM_RADEON" "DRM_XE" "DRM_GMA500"
-          "DRM_AST" "DRM_MGAG200" "DRM_QXL" "DRM_VBOXVIDEO" "DRM_VMWGFX"
-          "DRM_CIRRUS_QEMU" "DRM_BOCHS" "DRM_VIRTIO_GPU"
-        ];
-        orphans = [
-          "HSA_AMD" "HSA_AMD_P2P" "HMM_MIRROR"
-          "DRM_AMD_ACP" "DRM_AMD_DC_DCN" "DRM_AMD_DC_FP" "DRM_AMD_DC_HDCP" "DRM_AMD_DC_SI"
-          "DRM_AMD_ISP" "DRM_AMD_SECURE_DISPLAY" "DRM_AMDGPU_CIK" "DRM_AMDGPU_SI"
-          "DRM_AMDGPU_USERPTR"
-        ];
-      };
-    }
-    {
-      # TV tuners and PCI capture cards. UVC webcams are USB media, kept.
-      name = "laptop-trim-tv-capture";
-      patch = null;
-      structuredExtraConfig = trim {
-        off = [ "MEDIA_DIGITAL_TV_SUPPORT" "MEDIA_ANALOG_TV_SUPPORT" "MEDIA_PCI_SUPPORT" ];
-        orphans = [ "MEDIA_ATTACH" "DVB_DYNAMIC_MINORS" ];
-      } // {
-        # Without the filter the TV switches are forced on.
-        MEDIA_SUPPORT_FILTER = lib.mkForce lib.kernel.yes;
-      };
-    }
-    {
-      # NICs it lacks (USB Ethernet is not under ETHERNET); Intel, MediaTek, Realtek stay for the AX211 and Owly's USB card.
-      name = "laptop-trim-network-chips";
-      patch = null;
-      structuredExtraConfig = trim {
-        off = [
-          "ETHERNET"
-          "WLAN_VENDOR_ADMTEK" "WLAN_VENDOR_ATH" "WLAN_VENDOR_ATMEL" "WLAN_VENDOR_BROADCOM"
-          "WLAN_VENDOR_INTERSIL" "WLAN_VENDOR_MARVELL" "WLAN_VENDOR_MICROCHIP"
-          "WLAN_VENDOR_PURELIFI" "WLAN_VENDOR_QUANTENNA" "WLAN_VENDOR_RALINK"
-          "WLAN_VENDOR_RSI" "WLAN_VENDOR_SILABS" "WLAN_VENDOR_ST" "WLAN_VENDOR_TI"
-          "WLAN_VENDOR_ZYDAS"
-        ];
-        orphans = [
-          "8139TOO_8129" "8139TOO_PIO" "MLX5_CORE_EN" "NET_VENDOR_MEDIATEK" "R8169_LEDS"
-          "RT2800USB_RT53XX" "RT2800USB_RT55XX"
-          "ATH9K_AHB" "ATH9K_PCI" "ATH9K_DFS_CERTIFIED" "ATH10K_DFS_CERTIFIED"
-          "B43_PHY_HT" "BRCMFMAC_PCIE" "BRCMFMAC_USB"
-        ];
-      };
-    }
-    {
-      # SCSI_LOWLEVEL is HBAs, RAID and FC cards; sd_mod, usb-storage and UAS sit outside it.
-      name = "laptop-trim-server-hardware";
-      patch = null;
-      structuredExtraConfig = trim {
-        off = [ "SCSI_LOWLEVEL" "INFINIBAND" "ISDN" "ATM" "CAN" "HAMRADIO" "STAGING" ];
-        orphans = [
-          "MEGARAID_NEWGEN" "SCSI_LOWLEVEL_PCMCIA" "SCSI_IBMVSCSI" "AIC7XXX_DEBUG_ENABLE"
-          "AIC79XX_DEBUG_ENABLE" "AIC94XX_DEBUG" "INFINIBAND_IPOIB" "INFINIBAND_IPOIB_CM"
-          "AX25" "STAGING_MEDIA"
-        ];
-      };
-    }
-    {
-      # Cluster, network and historical filesystems; Btrfs, XFS, F2FS, exFAT, NTFS, HFS+, SquashFS and 9P stay.
-      name = "laptop-trim-filesystems";
-      patch = null;
-      structuredExtraConfig = trim {
-        off = [
-          "OCFS2_FS" "GFS2_FS" "CEPH_FS" "AFS_FS" "CODA_FS" "ORANGEFS_FS"
-          "NILFS2_FS" "JFS_FS" "ZONEFS_FS" "CRAMFS" "ROMFS_FS" "OMFS_FS"
-          "AFFS_FS" "BEFS_FS" "BFS_FS" "EFS_FS" "MINIX_FS" "QNX4FS_FS"
-          "QNX6FS_FS" "UFS_FS" "VXFS_FS" "HPFS_FS" "ADFS_FS"
-        ];
-        orphans = [ "CEPH_FSCACHE" "CEPH_FS_POSIX_ACL" "JFS_POSIX_ACL" "JFS_SECURITY" "OCFS2_DEBUG_MASKLOG" ];
-      };
-    }
-    {
-      name = "laptop-voluntary-preemption";
-      patch = null;
-      structuredExtraConfig = {
-        PREEMPT_DYNAMIC = lib.mkForce lib.kernel.no;
-        PREEMPT = lib.mkForce lib.kernel.no;
-        PREEMPT_LAZY = lib.mkForce lib.kernel.no;
-        PREEMPT_VOLUNTARY = lib.mkForce lib.kernel.yes;
-      };
-    }
-    {
-      # AMD platforms, hypervisor guests and Nouveau: an Intel laptop on NVIDIA's driver.
-      name = "laptop-trim-amd-guests-nouveau";
-      patch = null;
-      structuredExtraConfig = trim {
-        off = [
-          "KVM_AMD" "X86_AMD_PLATFORM_DEVICE" "AMD_MEM_ENCRYPT" "AMD_PMC" "AMD_IOMMU"
-          "XEN" "HYPERV" "KVM_GUEST" "DRM_NOUVEAU"
-        ];
-        orphans = [ "KVM_AMD_SEV" "SEV_GUEST" "DRM_HYPERV" "FB_HYPERV" "DRM_NOUVEAU_SVM" ];
-      };
-    }
+    # Other GPUs and server/VM display drivers; xe only autoloaded for its device ID.
+    (trimPatch "laptop-trim-gpus" (trim {
+      off = [
+        "DRM_AMDGPU" "DRM_RADEON" "DRM_XE" "DRM_GMA500"
+        "DRM_AST" "DRM_MGAG200" "DRM_QXL" "DRM_VBOXVIDEO" "DRM_VMWGFX"
+        "DRM_CIRRUS_QEMU" "DRM_BOCHS" "DRM_VIRTIO_GPU"
+      ];
+      orphans = [
+        "HSA_AMD" "HSA_AMD_P2P" "HMM_MIRROR"
+        "DRM_AMD_ACP" "DRM_AMD_DC_DCN" "DRM_AMD_DC_FP" "DRM_AMD_DC_HDCP" "DRM_AMD_DC_SI"
+        "DRM_AMD_ISP" "DRM_AMD_SECURE_DISPLAY" "DRM_AMDGPU_CIK" "DRM_AMDGPU_SI"
+        "DRM_AMDGPU_USERPTR"
+      ];
+    }))
+    # TV tuners and PCI capture cards. UVC webcams are USB media, kept.
+    (trimPatch "laptop-trim-tv-capture" (trim {
+      off = [ "MEDIA_DIGITAL_TV_SUPPORT" "MEDIA_ANALOG_TV_SUPPORT" "MEDIA_PCI_SUPPORT" ];
+      orphans = [ "MEDIA_ATTACH" "DVB_DYNAMIC_MINORS" ];
+    } // {
+      # Without the filter the TV switches are forced on.
+      MEDIA_SUPPORT_FILTER = lib.mkForce lib.kernel.yes;
+    }))
+    # NICs it lacks (USB Ethernet is not under ETHERNET); Intel, MediaTek, Realtek stay for the AX211 and Owly's USB card.
+    (trimPatch "laptop-trim-network-chips" (trim {
+      off = [
+        "ETHERNET"
+        "WLAN_VENDOR_ADMTEK" "WLAN_VENDOR_ATH" "WLAN_VENDOR_ATMEL" "WLAN_VENDOR_BROADCOM"
+        "WLAN_VENDOR_INTERSIL" "WLAN_VENDOR_MARVELL" "WLAN_VENDOR_MICROCHIP"
+        "WLAN_VENDOR_PURELIFI" "WLAN_VENDOR_QUANTENNA" "WLAN_VENDOR_RALINK"
+        "WLAN_VENDOR_RSI" "WLAN_VENDOR_SILABS" "WLAN_VENDOR_ST" "WLAN_VENDOR_TI"
+        "WLAN_VENDOR_ZYDAS"
+      ];
+      orphans = [
+        "8139TOO_8129" "8139TOO_PIO" "MLX5_CORE_EN" "NET_VENDOR_MEDIATEK" "R8169_LEDS"
+        "RT2800USB_RT53XX" "RT2800USB_RT55XX"
+        "ATH9K_AHB" "ATH9K_PCI" "ATH9K_DFS_CERTIFIED" "ATH10K_DFS_CERTIFIED"
+        "B43_PHY_HT" "BRCMFMAC_PCIE" "BRCMFMAC_USB"
+      ];
+    }))
+    # SCSI_LOWLEVEL is HBAs, RAID and FC cards; sd_mod, usb-storage and UAS sit outside it.
+    (trimPatch "laptop-trim-server-hardware" (trim {
+      off = [ "SCSI_LOWLEVEL" "INFINIBAND" "ISDN" "ATM" "CAN" "HAMRADIO" "STAGING" ];
+      orphans = [
+        "MEGARAID_NEWGEN" "SCSI_LOWLEVEL_PCMCIA" "SCSI_IBMVSCSI" "AIC7XXX_DEBUG_ENABLE"
+        "AIC79XX_DEBUG_ENABLE" "AIC94XX_DEBUG" "INFINIBAND_IPOIB" "INFINIBAND_IPOIB_CM"
+        "AX25" "STAGING_MEDIA"
+      ];
+    }))
+    # Cluster, network and historical filesystems; Btrfs, XFS, F2FS, exFAT, NTFS, HFS+, SquashFS and 9P stay.
+    (trimPatch "laptop-trim-filesystems" (trim {
+      off = [
+        "OCFS2_FS" "GFS2_FS" "CEPH_FS" "AFS_FS" "CODA_FS" "ORANGEFS_FS"
+        "NILFS2_FS" "JFS_FS" "ZONEFS_FS" "CRAMFS" "ROMFS_FS" "OMFS_FS"
+        "AFFS_FS" "BEFS_FS" "BFS_FS" "EFS_FS" "MINIX_FS" "QNX4FS_FS"
+        "QNX6FS_FS" "UFS_FS" "VXFS_FS" "HPFS_FS" "ADFS_FS"
+      ];
+      orphans = [ "CEPH_FSCACHE" "CEPH_FS_POSIX_ACL" "JFS_POSIX_ACL" "JFS_SECURITY" "OCFS2_DEBUG_MASKLOG" ];
+    }))
+    (trimPatch "laptop-voluntary-preemption" {
+      PREEMPT_DYNAMIC = lib.mkForce lib.kernel.no;
+      PREEMPT = lib.mkForce lib.kernel.no;
+      PREEMPT_LAZY = lib.mkForce lib.kernel.no;
+      PREEMPT_VOLUNTARY = lib.mkForce lib.kernel.yes;
+    })
+    # AMD platforms, hypervisor guests and Nouveau: an Intel laptop on NVIDIA's driver.
+    (trimPatch "laptop-trim-amd-guests-nouveau" (trim {
+      off = [
+        "KVM_AMD" "X86_AMD_PLATFORM_DEVICE" "AMD_MEM_ENCRYPT" "AMD_PMC" "AMD_IOMMU"
+        "XEN" "HYPERV" "KVM_GUEST" "DRM_NOUVEAU"
+      ];
+      orphans = [ "KVM_AMD_SEV" "SEV_GUEST" "DRM_HYPERV" "FB_HYPERV" "DRM_NOUVEAU_SVM" ];
+    }))
     {
       # Otherwise the boot greeter power-cycles the eDP panel; see docs/hyprland.md.
       name = "drm-max-bpc-change-is-a-mode-change";
@@ -136,22 +112,11 @@ in
     preInstall = "find intel-ucode -type f ! -name 06-9a-03 -delete";
   };
 
-  fileSystems."/" = {
-    device = "/dev/disk/by-uuid/b570af09-b288-4994-8373-f87cbe7ec964";
-    fsType = "ext4";
-  };
+  fileSystems."/".device = "/dev/disk/by-uuid/b570af09-b288-4994-8373-f87cbe7ec964";
+  fileSystems."/boot/efi".device = "/dev/disk/by-uuid/D85B-8832";
 
-  fileSystems."/boot/efi" = {
-    device = "/dev/disk/by-uuid/D85B-8832";
-    fsType = "vfat";
-    options = [ "fmask=0077" "dmask=0077" "noauto" "x-systemd.automount" ];
-  };
-
-  hardware.graphics = {
-    enable = true;
-    # Backs LIBVA_DRIVER_NAME=iHD in env.lua; Mesa ships no iHD driver.
-    extraPackages = [ pkgs.intel-media-driver ];
-  };
+  # Backs LIBVA_DRIVER_NAME=iHD in env.lua; Mesa ships no iHD driver.
+  hardware.graphics.extraPackages = [ pkgs.intel-media-driver ];
   hardware.nvidia = {
     modesetting.enable = true;
     open = true;
@@ -190,9 +155,6 @@ in
   environment.sessionVariables.GSK_RENDERER = "gl";
   # Restoring the keyboard backlight held sysinit.target for ~1.2s.
   systemd.units."systemd-backlight@leds:dell::kbd_backlight.service".enable = false;
-
-  # Pinned: IP geolocation places Spectrum's IPv4 addresses in Colorado.
-  time.timeZone = "America/New_York";
 
   services.openssh.enable = false;
 

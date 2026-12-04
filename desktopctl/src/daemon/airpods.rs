@@ -3,7 +3,8 @@
 
 use crate::{
     airpods::{self, Link, Nearby, NoiseMode, Reach},
-    daemon::server::Events,
+    daemon::{bluez_objects_proxy, lock_mutex, server::Events},
+    fs_util::{read_json_or_default, write_json},
     l2cap::Channel,
 };
 use futures_util::{FutureExt, StreamExt};
@@ -11,7 +12,7 @@ use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     io,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
@@ -20,7 +21,7 @@ use tokio::{
 };
 use zbus::{
     MatchRule, MessageStream, OwnedObjectPath, OwnedVariant,
-    fdo::{ManagedObjects, ObjectManager, ObjectManagerProxy},
+    fdo::{ManagedObjects, ObjectManager},
 };
 
 const BLUEZ: &str = "org.bluez";
@@ -78,7 +79,7 @@ impl AirPodsController {
     }
 
     pub fn status(&self) -> crate::Result<Value> {
-        Ok(self.lock()?.status())
+        Ok(lock_mutex(&self.shared, "airpods state")?.status())
     }
 
     /// Settles when the pair echoes the setting, as `airpods.changed`.
@@ -91,22 +92,23 @@ impl AirPodsController {
     }
 
     pub fn set_reach(&self, reach: Reach) -> crate::Result<Value> {
-        let saved = serde_json::to_vec(&serde_json::json!({ "reach": reach }))?;
-        crate::fs_util::atomic_write(&reach_path()?, &saved)?;
+        write_json(&reach_path()?, &serde_json::json!({ "reach": reach }))?;
         self.update(|shared| shared.reach = reach);
         self.wake.notify_one();
         Ok(Value::Object(Default::default()))
     }
 
     async fn send(&self, packet: &[u8]) -> crate::Result<Value> {
-        let channel = self.lock()?.channel.clone();
+        let channel = lock_mutex(&self.shared, "airpods state")?.channel.clone();
         let channel = channel.ok_or_else(|| io::Error::other("no AirPods are connected"))?;
         channel.send(packet).await?;
         Ok(Value::Object(Default::default()))
     }
 
     fn update(&self, change: impl FnOnce(&mut Shared)) {
-        let Ok(mut shared) = self.lock() else { return };
+        let Ok(mut shared) = lock_mutex(&self.shared, "airpods state") else {
+            return;
+        };
         change(&mut shared);
         let status = shared.status();
         if status != shared.published {
@@ -116,15 +118,9 @@ impl AirPodsController {
     }
 
     fn take_monitor_released(&self) -> bool {
-        self.lock()
+        lock_mutex(&self.shared, "airpods state")
             .map(|mut shared| std::mem::take(&mut shared.monitor_released))
             .unwrap_or(false)
-    }
-
-    fn lock(&self) -> crate::Result<MutexGuard<'_, Shared>> {
-        self.shared
-            .lock()
-            .map_err(|_| io::Error::other("airpods state lock poisoned").into())
     }
 }
 
@@ -134,7 +130,7 @@ struct Monitor(AirPodsController);
 #[zbus::interface(name = "org.bluez.AdvertisementMonitor1")]
 impl Monitor {
     fn release(&self) {
-        if let Ok(mut shared) = self.0.lock() {
+        if let Ok(mut shared) = lock_mutex(&self.0.shared, "airpods state") {
             shared.monitor_released = true;
             shared.near.clear();
             shared.admitted.clear();
@@ -193,7 +189,7 @@ impl Monitor {
 
 impl Monitor {
     fn near(&self, device: OwnedObjectPath, found: bool) {
-        if let Ok(mut shared) = self.0.lock() {
+        if let Ok(mut shared) = lock_mutex(&self.0.shared, "airpods state") {
             match found {
                 true => shared.near.insert(device),
                 false => shared.near.remove(&device),
@@ -225,11 +221,7 @@ pub async fn run(
     server.at(MONITORS, ObjectManager).await?;
     server.at(MONITOR, Monitor(controller.clone())).await?;
     let bus = zbus::fdo::DBusProxy::new(&connection).await?;
-    let bluez = ObjectManagerProxy::builder(&connection)
-        .destination(BLUEZ)
-        .path("/")
-        .build()
-        .await?;
+    let bluez = bluez_objects_proxy(&connection).await?;
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(BLUEZ)
@@ -255,14 +247,12 @@ pub async fn run(
         };
         tokio::select! {
             signal = signals.next() => if signal.is_none() {
-                health.set_stopped("airpods watcher");
                 return Ok(());
             },
             () = controller.wake.notified() => {}
             () = tokio::time::sleep(RETRY), if !healthy => {}
             _ = shutdown.changed() => {
                 watcher.drop_link(&controller);
-                health.set_stopped("airpods watcher");
                 return Ok(());
             }
         }
@@ -270,7 +260,6 @@ pub async fn run(
             () = tokio::time::sleep(SETTLE) => {}
             _ = shutdown.changed() => {
                 watcher.drop_link(&controller);
-                health.set_stopped("airpods watcher");
                 return Ok(());
             }
         }
@@ -518,15 +507,11 @@ fn reach_path() -> io::Result<std::path::PathBuf> {
 }
 
 fn load_reach() -> crate::Result<Reach> {
-    #[derive(serde::Deserialize)]
+    #[derive(Default, serde::Deserialize)]
     struct Saved {
         reach: Reach,
     }
-    match std::fs::read(reach_path()?) {
-        Ok(contents) => Ok(serde_json::from_slice::<Saved>(&contents)?.reach),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Reach::default()),
-        Err(error) => Err(error.into()),
-    }
+    Ok(read_json_or_default::<Saved>(&reach_path()?)?.reach)
 }
 
 /// A case shows once two consecutive adverts fall inside the floor, and stays

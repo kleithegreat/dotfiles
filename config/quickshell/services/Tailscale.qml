@@ -13,11 +13,10 @@ QtObject {
     property string pending: ""
 
     readonly property bool up: state === "Running"
-    readonly property bool busy: pending !== "" || command.running
+    readonly property bool busy: pending !== "" || action.running
 
     function refresh() {
-        if (!status.running)
-            status.running = true;
+        status.trigger();
     }
 
     function set(enabled) {
@@ -25,8 +24,8 @@ QtObject {
             return;
         pending = enabled ? "up" : "down";
         state = enabled ? "Running" : "Stopped";
-        command.command = ["tailscale", enabled ? "up" : "down"];
-        command.running = true;
+        action.command = ["tailscale", enabled ? "up" : "down"];
+        action.running = true;
     }
 
     function toggle() {
@@ -35,28 +34,25 @@ QtObject {
 
     Component.onCompleted: refresh()
 
-    readonly property Process _status: Process {
+    readonly property JsonCommand _status: JsonCommand {
         id: status
         command: ["tailscale", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (command.running || root.pending !== "")
-                    return;
-                try {
-                    const data = JSON.parse(this.text);
-                    root.state = data.BackendState || "NoState";
-                    root.ip = (data.TailscaleIPs || [])[0] || "";
-                    root.tailnet = data.MagicDNSSuffix || "";
-                    root.pending = "";
-                } catch (e) {
-                    root.state = "NoState";
-                }
-            }
+        onParsed: data => {
+            if (action.running || root.pending !== "")
+                return;
+            root.state = data.BackendState || "NoState";
+            root.ip = (data.TailscaleIPs || [])[0] || "";
+            root.tailnet = data.MagicDNSSuffix || "";
+            root.pending = "";
+        }
+        onFailed: {
+            if (!action.running && root.pending === "")
+                root.state = "NoState";
         }
     }
 
     readonly property Process _command: Process {
-        id: command
+        id: action
         stderr: StdioCollector {
             id: failure
         }

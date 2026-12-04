@@ -85,8 +85,26 @@ in
     settings.General.GreeterEnvironment = "KWIN_DRM_PREFER_COLOR_DEPTH=24";
     theme = "desktopctl";
   };
+  # Wipe the boot log off VT 1 before SDDM's greeter briefly shows it.
+  systemd.services.display-manager.serviceConfig = {
+    TTYPath = "/dev/tty1";
+    TTYVTDisallocate = true;
+  };
 
   services.upower.enable = true;
+  services.power-profiles-daemon.enable = true;
+  services.owly.enable = true;
+  # owly powers the adapter up for a send and back down after.
+  hardware.bluetooth = {
+    enable = true;
+    powerOnBoot = false;
+    # The AirPods card's advertisement monitor is experimental in BlueZ ([[airpods]]).
+    settings.General = {
+      Experimental = true;
+      # Nothing registers a pairing agent, without which the adapter will not bond ([[airpods]]).
+      AlwaysPairable = true;
+    };
+  };
 
   # The stock unit would also trim the Windows NVMe's EFI partition.
   systemd.services.fstrim.serviceConfig.ExecStart = [
@@ -148,6 +166,8 @@ in
     enable = true;
     extraSetFlags = [ "--operator=kevin" ];
   };
+  # wgengine teardown races can otherwise eat most of the 90s stop timeout.
+  systemd.services.tailscaled.serviceConfig.TimeoutStopSec = "15s";
   services.mullvad-vpn = {
     enable = true;
     gui.enable = true;

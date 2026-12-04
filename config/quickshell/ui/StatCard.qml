@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs
 
-// Telemetry KPI card with optional status indicator and gradient sparkline.
+// Telemetry KPI card with status indicator and gradient sparkline.
 Card {
     id: root
 
@@ -10,9 +10,7 @@ Card {
     property string value: "—"
     property string detail: ""
     property color statusColor: Theme.accent
-    property bool showStatus: true
     property var samples: []
-    property color sparkColor: statusColor
 
     implicitHeight: body.implicitHeight + Metrics.s3 * 2
 
@@ -33,7 +31,6 @@ Card {
                 Layout.preferredHeight: 7
                 radius: 3.5
                 color: root.statusColor
-                visible: root.showStatus
                 antialiasing: true
 
                 Behavior on color {
@@ -70,7 +67,7 @@ Card {
             Layout.topMargin: Metrics.s1
             implicitHeight: 30
             samples: root.samples
-            stroke: root.sparkColor
+            stroke: root.statusColor
         }
     }
 }

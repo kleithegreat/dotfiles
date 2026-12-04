@@ -323,7 +323,7 @@ pub(crate) fn merge_json_values(base: &mut Value, overlay: Value) {
 mod tests {
     use super::*;
     use crate::test_support::{ScopedEnvVar, TempDir, env_lock};
-    use crate::theme::targets::testsupport::{dummy_colors, dummy_state};
+    use crate::theme::targets::testsupport::{dummy_state, load_repo_colors};
 
     fn noop_generate(_colors: &ColorScheme, _state: &ThemeState) -> crate::Result<String> {
         Ok("content\n".to_owned())
@@ -441,7 +441,7 @@ mod tests {
         let report = apply_selected(
             vec![&HOOK_A, &FILE_TARGET, &HOOK_B],
             vec!["missing".to_owned()],
-            &dummy_colors(),
+            &load_repo_colors("gruvbox-dark"),
             &dummy_state(),
             true,
         );

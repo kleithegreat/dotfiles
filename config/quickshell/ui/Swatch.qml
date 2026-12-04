@@ -4,12 +4,11 @@ import Quickshell.Io
 import qs
 
 // Visual scheme card with mini surface preview and large palette strip.
-Pressable {
+OptionCard {
     id: root
 
     property string scheme: ""
     property string source: ""
-    property bool selected: false
 
     property var colors: ({})
     property string appearance: ""
@@ -27,9 +26,6 @@ Pressable {
     }
 
     implicitHeight: 112
-    radius: Metrics.rCard
-    showFill: false
-    pressScale: 0.98
 
     FileView {
         path: root.source
@@ -47,26 +43,6 @@ Pressable {
 
     function tone(key, fallback) {
         return root.colors[key] ? root.colors[key] : fallback;
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        radius: parent.radius
-        antialiasing: true
-        color: root.selected ? Theme.accentSurface : Theme.raised
-        border.width: root.selected ? 2 : Metrics.hairline
-        border.color: root.selected ? Theme.accent : Theme.separator
-
-        Behavior on border.color {
-            Tint {
-                duration: Motion.quick
-            }
-        }
-        Behavior on color {
-            Tint {
-                duration: Motion.quick
-            }
-        }
     }
 
     // Mini surface preview inside the card's upper well.
@@ -196,17 +172,6 @@ Pressable {
             size: Metrics.iconSm
             color: Theme.accent
             visible: root.selected
-        }
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        radius: parent.radius
-        color: root.pressed ? Theme.fillPress : root.hovered ? Theme.fillHover : "transparent"
-        antialiasing: true
-
-        Behavior on color {
-            Tint {}
         }
     }
 }

@@ -105,44 +105,26 @@ ColumnLayout {
                 Repeater {
                     model: root.options
 
-                    Pressable {
+                    ListRow {
                         id: entry
 
                         required property var modelData
                         readonly property string value: modelData.value !== undefined ? String(modelData.value) : String(modelData)
-                        readonly property string label: modelData.label !== undefined ? String(modelData.label) : String(modelData)
-                        readonly property bool selected: root.current === entry.value
 
-                        Layout.fillWidth: true
-                        implicitHeight: Metrics.rowHeight
-                        active: selected
-                        pressScale: 0.99
+                        title: modelData.label !== undefined ? String(modelData.label) : String(modelData)
+                        selected: root.current === entry.value
+                        inset: Metrics.s3
                         onClicked: {
                             root.picked(entry.value);
                             root.open = false;
                         }
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Metrics.s3
-                            anchors.rightMargin: Metrics.s3
-                            spacing: Metrics.s2
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: entry.label
-                                role: "callout"
-                                font.weight: entry.selected ? Theme.weightMedium : Theme.weightRegular
-                                color: entry.selected ? Theme.text : Theme.textSecondary
-                                elide: Text.ElideRight
-                            }
-
-                            Icon {
-                                name: "circle-check-filled"
-                                size: Metrics.iconSm
-                                color: Theme.accent
-                                visible: entry.selected
-                            }
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "circle-check-filled"
+                            size: Metrics.iconSm
+                            color: Theme.accent
+                            visible: entry.selected
                         }
                     }
                 }

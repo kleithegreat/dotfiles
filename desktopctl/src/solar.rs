@@ -4,7 +4,7 @@ use chrono::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    env, fs, io,
+    env, io,
     path::PathBuf,
     process::Command,
     time::{Duration as StdDuration, SystemTime, UNIX_EPOCH},
@@ -419,13 +419,11 @@ pub fn sun_times(latitude: f64, longitude: f64, date: NaiveDate) -> DaySun {
 }
 
 fn read_cached_location(path: &std::path::Path) -> Option<CachedLocation> {
-    let contents = fs::read(path).ok()?;
-    serde_json::from_slice(&contents).ok()
+    crate::fs_util::read_json_or_default::<Option<CachedLocation>>(path).ok().flatten()
 }
 
 fn write_cached_location(path: &std::path::Path, location: &CachedLocation) -> crate::Result<()> {
-    let json = serde_json::to_vec(location)?;
-    crate::fs_util::atomic_write(path, &json)
+    crate::fs_util::write_json(path, location)
 }
 
 /// The place name for `location`, reverse-geocoded on first ask and cached
@@ -601,6 +599,7 @@ fn duration_from_hours(hours: f64) -> Duration {
 mod tests {
     use super::*;
     use crate::test_support::{ScopedEnvVar, TempDir, env_lock};
+    use std::fs;
 
     #[test]
     fn where_am_i_output_parses_through_its_startup_noise() {

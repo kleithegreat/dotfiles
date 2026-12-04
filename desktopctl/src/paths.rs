@@ -36,20 +36,52 @@ pub(crate) fn home_dir() -> io::Result<PathBuf> {
 
 /// Return the XDG config home directory.
 pub(crate) fn xdg_config_home() -> io::Result<PathBuf> {
-    if let Some(path) = env_path("XDG_CONFIG_HOME") {
-        return Ok(path);
-    }
-
-    Ok(home_dir()?.join(Path::new(".config")))
+    xdg_dir("XDG_CONFIG_HOME", ".config")
 }
 
 /// Return the XDG data home directory.
 pub(crate) fn xdg_data_home() -> io::Result<PathBuf> {
-    if let Some(path) = env_path("XDG_DATA_HOME") {
-        return Ok(path);
-    }
+    xdg_dir("XDG_DATA_HOME", ".local/share")
+}
 
-    Ok(home_dir()?.join(Path::new(".local/share")))
+/// Return the XDG cache home directory.
+pub(crate) fn xdg_cache_home() -> io::Result<PathBuf> {
+    xdg_dir("XDG_CACHE_HOME", ".cache")
+}
+
+/// Return the XDG downloads directory.
+pub(crate) fn downloads_dir() -> io::Result<PathBuf> {
+    xdg_dir("XDG_DOWNLOAD_DIR", "Downloads")
+}
+
+/// Return the XDG data roots (`XDG_DATA_HOME`, `XDG_DATA_DIRS`, and Nix profile shares).
+pub(crate) fn xdg_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut push = |dir: PathBuf| {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    if let Ok(path) = xdg_data_home() {
+        push(path);
+    }
+    if let Ok(home) = home_dir() {
+        push(home.join(".nix-profile/share"));
+    }
+    if let Ok(user) = env::var("USER")
+        && !user.is_empty()
+    {
+        push(PathBuf::from(format!("/etc/profiles/per-user/{user}/share")));
+    }
+    let xdg_dirs =
+        env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    for dir in env::split_paths(&xdg_dirs) {
+        if !dir.as_os_str().is_empty() {
+            push(dir);
+        }
+    }
+    push(PathBuf::from("/run/current-system/sw/share"));
+    dirs
 }
 
 /// Return the shared desktopctl database path, creating its parent directory.
@@ -59,13 +91,12 @@ pub(crate) fn db_path() -> io::Result<PathBuf> {
     Ok(data_dir.join("desktopctl.db"))
 }
 
-/// Return the XDG cache home directory.
-pub(crate) fn xdg_cache_home() -> io::Result<PathBuf> {
-    if let Some(path) = env_path("XDG_CACHE_HOME") {
+fn xdg_dir(env_name: &str, fallback_subpath: &str) -> io::Result<PathBuf> {
+    if let Some(path) = env_path(env_name) {
         return Ok(path);
     }
 
-    Ok(home_dir()?.join(Path::new(".cache")))
+    Ok(home_dir()?.join(fallback_subpath))
 }
 
 /// Return the XDG runtime directory.

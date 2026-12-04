@@ -21,7 +21,7 @@ mod test_support;
 mod theme;
 
 use clap::{Args, Parser, Subcommand};
-use std::{process::ExitCode, time::Duration};
+use std::{path::PathBuf, process::ExitCode};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -41,7 +41,10 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum TopLevelCommand {
     /// Start the desktop daemon or inspect a running daemon.
-    Daemon(DaemonArgs),
+    Daemon {
+        #[command(subcommand)]
+        command: Option<DaemonCommand>,
+    },
     /// Apply and inspect desktop theme state.
     #[command(subcommand)]
     Theme(ThemeCommand),
@@ -76,7 +79,7 @@ enum TopLevelCommand {
 }
 
 #[derive(Debug, Subcommand)]
-enum ThemeCommand {
+pub(crate) enum ThemeCommand {
     /// Apply all theme targets.
     All(WaitDaemonArgs),
     /// Apply all sync-safe targets for activation-time usage.
@@ -90,19 +93,57 @@ enum ThemeCommand {
     /// Apply font-dependent targets.
     Fonts(WaitDaemonArgs),
     /// Apply one target by registry name.
-    Target(TargetArgs),
+    Target {
+        /// Target name from the theme registry.
+        name: String,
+        #[command(flatten)]
+        wait: WaitDaemonArgs,
+    },
     /// Update one theme-state key and apply affected targets.
-    Set(SetArgs),
+    Set {
+        /// Theme state key to update.
+        key: String,
+        /// New value for the provided key.
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+        #[command(flatten)]
+        wait: WaitDaemonArgs,
+    },
     /// Load a preset and apply the targets its keys affect.
-    Preset(NamedArg),
+    Preset {
+        /// Name of the preset to operate on.
+        name: String,
+        #[command(flatten)]
+        wait: WaitDaemonArgs,
+    },
     /// Save a preset from a JSON patch payload.
-    SavePreset(SavePresetArgs),
+    SavePreset {
+        /// Preset name to create or overwrite.
+        name: String,
+        /// JSON object payload for the preset patch.
+        #[arg(value_name = "JSON")]
+        payload: String,
+        #[command(flatten)]
+        wait: WaitDaemonArgs,
+    },
     /// Delete a preset by name.
-    DeletePreset(NamedArg),
+    DeletePreset {
+        /// Name of the preset to operate on.
+        name: String,
+        #[command(flatten)]
+        wait: WaitDaemonArgs,
+    },
     /// List available color schemes.
     ListSchemes,
     /// List wallpapers and cached preview paths.
-    ListWallpapers(ListWallpapersArgs),
+    ListWallpapers {
+        /// Print machine-readable JSON instead of human-readable text.
+        #[arg(long)]
+        json: bool,
+        /// Directory to scan for wallpaper files. Defaults to the wallpaper catalog.
+        #[arg(long, value_name = "DIR")]
+        directory: Option<String>,
+    },
     /// List installed cursor themes and preview PNG paths.
     ListCursors(JsonOutputArgs),
     /// List installed icon themes and sample icon paths.
@@ -110,81 +151,29 @@ enum ThemeCommand {
     /// List available presets.
     ListPresets,
     /// Materialize per-scheme terminal files and print shell overrides.
-    Env(SchemeArg),
+    Env {
+        /// Color scheme name (stem in styling/colors/).
+        scheme: String,
+    },
     /// Show the current theme state.
     Status(JsonOutputArgs),
     /// Print the current state in `styling/state.json` seed format.
     Export,
 }
 
-/// Shared by daemon-routed write subcommands, mainly for autostart call
-/// sites racing the daemon's own startup.
+/// Shared by daemon-routed write subcommands racing the daemon's own startup.
 #[derive(Debug, Args)]
-struct WaitDaemonArgs {
+pub(crate) struct WaitDaemonArgs {
     /// Retry connecting to the daemon for up to this many seconds.
     #[arg(long, value_name = "SECS", default_value_t = 0)]
-    wait_daemon: u64,
+    pub(crate) wait_daemon: u64,
 }
 
 #[derive(Debug, Args)]
-struct ListWallpapersArgs {
+pub(crate) struct JsonOutputArgs {
     /// Print machine-readable JSON instead of human-readable text.
     #[arg(long)]
-    json: bool,
-    /// Directory to scan for wallpaper files. Defaults to the wallpaper catalog.
-    #[arg(long, value_name = "DIR")]
-    directory: Option<String>,
-}
-
-#[derive(Debug, Args)]
-struct TargetArgs {
-    /// Target name from the theme registry.
-    name: String,
-    #[command(flatten)]
-    wait: WaitDaemonArgs,
-}
-
-#[derive(Debug, Args)]
-struct SchemeArg {
-    /// Color scheme name (stem in styling/colors/).
-    scheme: String,
-}
-
-#[derive(Debug, Args)]
-struct SetArgs {
-    /// Theme state key to update.
-    key: String,
-    /// New value for the provided key.
-    #[arg(allow_hyphen_values = true)]
-    value: String,
-    #[command(flatten)]
-    wait: WaitDaemonArgs,
-}
-
-#[derive(Debug, Args)]
-struct NamedArg {
-    /// Name of the preset to operate on.
-    name: String,
-    #[command(flatten)]
-    wait: WaitDaemonArgs,
-}
-
-#[derive(Debug, Args)]
-struct SavePresetArgs {
-    /// Preset name to create or overwrite.
-    name: String,
-    /// JSON object payload for the preset patch.
-    #[arg(value_name = "JSON")]
-    payload: String,
-    #[command(flatten)]
-    wait: WaitDaemonArgs,
-}
-
-#[derive(Debug, Args)]
-struct JsonOutputArgs {
-    /// Print machine-readable JSON instead of human-readable text.
-    #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -192,31 +181,33 @@ enum BrightnessCommand {
     /// Print the currently selected brightness device and value.
     Status(JsonOutputArgs),
     /// Set brightness to an absolute perceived percent.
-    Set(BrightnessSetArgs),
+    Set {
+        /// Brightness percent, clamped to 0-100.
+        percent: u16,
+        /// Override the auto-detected device. Use a backlight name, `ddc`, or `ddc:<i2c-bus>`.
+        #[arg(long, value_name = "DEVICE")]
+        device: Option<String>,
+    },
     /// Increase brightness by one perceptual 5% step.
-    Up(BrightnessDeviceArgs),
+    Up {
+        #[arg(long, value_name = "DEVICE")]
+        device: Option<String>,
+    },
     /// Decrease brightness by one perceptual 5% step.
-    Down(BrightnessDeviceArgs),
+    Down {
+        #[arg(long, value_name = "DEVICE")]
+        device: Option<String>,
+    },
     /// Gradually dim the screen for idle handling.
-    Dim(BrightnessDeviceArgs),
+    Dim {
+        #[arg(long, value_name = "DEVICE")]
+        device: Option<String>,
+    },
     /// Restore the previously saved brightness level.
-    Restore(BrightnessDeviceArgs),
-}
-
-#[derive(Debug, Args)]
-struct BrightnessDeviceArgs {
-    /// Override the auto-detected device. Use a backlight name, `ddc`, or `ddc:<i2c-bus>`.
-    #[arg(long, value_name = "DEVICE")]
-    device: Option<String>,
-}
-
-#[derive(Debug, Args)]
-struct BrightnessSetArgs {
-    /// Brightness percent, clamped to 0-100.
-    percent: u16,
-    /// Override the auto-detected device. Use a backlight name, `ddc`, or `ddc:<i2c-bus>`.
-    #[arg(long, value_name = "DEVICE")]
-    device: Option<String>,
+    Restore {
+        #[arg(long, value_name = "DEVICE")]
+        device: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -224,7 +215,17 @@ enum HyprCommand {
     /// Toggle floating and recenter when promoting a tiled window.
     ToggleFloat,
     /// Apply the laptop lid-switch monitor policy.
-    LidSwitch(HyprLidSwitchArgs),
+    LidSwitch {
+        /// Lid state to apply: open, closed, or sync.
+        #[arg(value_enum)]
+        state: hypr::LidSwitchState,
+        /// Internal display connector to disable/re-enable.
+        #[arg(long, default_value = "eDP-1", value_name = "MONITOR")]
+        internal: String,
+        /// Hyprland monitor spec used when the lid opens.
+        #[arg(long, default_value = "preferred,auto,1", value_name = "SPEC")]
+        open_spec: String,
+    },
     /// Focus the numbered workspace set when its pins target an absent monitor.
     ReclaimWorkspaces,
     /// Inspect and update managed Hyprland input settings.
@@ -235,33 +236,18 @@ enum HyprCommand {
     Monitors(HyprMonitorsCommand),
 }
 
-#[derive(Debug, Args)]
-struct HyprLidSwitchArgs {
-    /// Lid state to apply: open, closed, or sync.
-    state: String,
-    /// Internal display connector to disable/re-enable.
-    #[arg(long, default_value = "eDP-1", value_name = "MONITOR")]
-    internal: String,
-    /// Hyprland monitor spec used when the lid opens.
-    #[arg(long, default_value = "preferred,auto,1", value_name = "SPEC")]
-    open_spec: String,
-}
-
 #[derive(Debug, Subcommand)]
 enum HyprInputCommand {
     /// Show the effective managed Hyprland input settings.
     Status(JsonOutputArgs),
     /// Persist and apply one managed Hyprland input setting.
-    Set(HyprInputSetArgs),
-}
-
-#[derive(Debug, Args)]
-struct HyprInputSetArgs {
-    /// Managed Hyprland input setting to update.
-    key: String,
-    /// New value for the provided setting.
-    #[arg(allow_hyphen_values = true)]
-    value: String,
+    Set {
+        /// Managed Hyprland input setting to update.
+        key: String,
+        /// New value for the provided setting.
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -269,25 +255,19 @@ enum HyprMonitorsCommand {
     /// Show the stored topology and the output the primary resolves to.
     Status(JsonOutputArgs),
     /// Choose the primary output; an empty selector restores automatic choice.
-    Primary(HyprMonitorsPrimaryArgs),
+    Primary {
+        /// Monitor selector (`desc:<description>` or a connector name), or empty
+        /// to let the largest external display win.
+        #[arg(default_value = "")]
+        selector: String,
+    },
     /// Persist a layout already applied to the session, as complete per-output
     /// specs. A spec that omits a field resets that field on the next reload.
-    Layout(HyprJsonPayloadArgs),
-}
-
-#[derive(Debug, Args)]
-struct HyprMonitorsPrimaryArgs {
-    /// Monitor selector (`desc:<description>` or a connector name), or empty
-    /// to let the largest external display win.
-    #[arg(default_value = "")]
-    selector: String,
-}
-
-#[derive(Debug, Args)]
-struct HyprJsonPayloadArgs {
-    /// JSON payload describing the overrides.
-    #[arg(value_name = "JSON")]
-    payload: String,
+    Layout {
+        /// JSON payload describing the overrides.
+        #[arg(value_name = "JSON")]
+        payload: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -316,30 +296,18 @@ enum SessionCommand {
     /// Show the restore mode and how many windows are waiting to be restored.
     Status(JsonOutputArgs),
     /// Choose whether the previous session's windows come back at login.
-    Automatic(SessionAutomaticArgs),
+    Automatic {
+        #[arg(action = clap::ArgAction::Set)]
+        enabled: bool,
+    },
     /// Reopen the previous session's windows on their workspaces.
-    Restore(SessionRestoreArgs),
-}
-
-#[derive(Debug, Args)]
-struct SessionAutomaticArgs {
-    #[arg(action = clap::ArgAction::Set)]
-    enabled: bool,
-}
-
-#[derive(Debug, Args)]
-struct SessionRestoreArgs {
-    /// Do nothing unless restoring at login is enabled.
-    #[arg(long)]
-    if_automatic: bool,
-    #[command(flatten)]
-    wait: WaitDaemonArgs,
-}
-
-#[derive(Debug, Args)]
-struct DaemonArgs {
-    #[command(subcommand)]
-    command: Option<DaemonCommand>,
+    Restore {
+        /// Do nothing unless restoring at login is enabled.
+        #[arg(long)]
+        if_automatic: bool,
+        #[command(flatten)]
+        wait: WaitDaemonArgs,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -374,7 +342,7 @@ enum AirDropCommand {
     /// Offer files, links with --url, or text with --text to receivers nearby.
     /// Text that is one link goes as that link.
     Share {
-        paths: Vec<std::path::PathBuf>,
+        paths: Vec<PathBuf>,
         #[arg(long)]
         url: Vec<String>,
         #[arg(long)]
@@ -447,14 +415,12 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let cli = Cli::parse();
-
-    match cli.command {
+    match Cli::parse().command {
         TopLevelCommand::Brightness(command) => run_brightness(command),
         TopLevelCommand::Hypr(command) => run_hypr(command),
         TopLevelCommand::LaunchQuickshell => launch::run(),
         TopLevelCommand::NightLight(command) => night_light::run(command),
-        TopLevelCommand::Daemon(args) => run_daemon(args.command),
+        TopLevelCommand::Daemon { command } => run_daemon(command),
         TopLevelCommand::Session(command) => session::run(command),
         TopLevelCommand::Theme(command) => theme::run(command),
         TopLevelCommand::Sun(SunCommand::Status(args)) => solar::print_status(args.json),
@@ -470,7 +436,7 @@ fn run_daemon(command: Option<DaemonCommand>) -> Result<()> {
         None => daemon::run(),
         Some(DaemonCommand::Status(args)) => {
             let status: serde_json::Value =
-                ipc::send(ipc::RpcRequest::DaemonStatus, ipc::DEFAULT_TIMEOUT)?;
+                ipc::send(&ipc::RpcRequest::DaemonStatus, ipc::DEFAULT_TIMEOUT)?;
             if args.json {
                 println!("{}", serde_json::to_string(&status)?);
             } else {
@@ -504,29 +470,26 @@ fn run_daemon(command: Option<DaemonCommand>) -> Result<()> {
 fn run_brightness(command: BrightnessCommand) -> Result<()> {
     match command {
         BrightnessCommand::Status(args) => run_brightness_status(args.json),
-        BrightnessCommand::Set(args) => strict_request(ipc::RpcRequest::BrightnessSet {
-            device: args.device,
-            percent: args.percent,
-        }),
-        BrightnessCommand::Up(args) => strict_request(ipc::RpcRequest::BrightnessStep {
-            device: args.device,
+        BrightnessCommand::Set { device, percent } => {
+            ipc::call(&ipc::RpcRequest::BrightnessSet { device, percent })
+        }
+        BrightnessCommand::Up { device } => ipc::call(&ipc::RpcRequest::BrightnessStep {
+            device,
             direction: ipc::StepDirection::Up,
         }),
-        BrightnessCommand::Down(args) => strict_request(ipc::RpcRequest::BrightnessStep {
-            device: args.device,
+        BrightnessCommand::Down { device } => ipc::call(&ipc::RpcRequest::BrightnessStep {
+            device,
             direction: ipc::StepDirection::Down,
         }),
-        BrightnessCommand::Dim(args) => strict_request(ipc::RpcRequest::BrightnessDim {
-            device: args.device,
-        }),
-        BrightnessCommand::Restore(args) => strict_request(ipc::RpcRequest::BrightnessRestore {
-            device: args.device,
-        }),
+        BrightnessCommand::Dim { device } => ipc::call(&ipc::RpcRequest::BrightnessDim { device }),
+        BrightnessCommand::Restore { device } => {
+            ipc::call(&ipc::RpcRequest::BrightnessRestore { device })
+        }
     }
 }
 
 fn run_brightness_status(json: bool) -> Result<()> {
-    match ipc::send::<serde_json::Value>(ipc::RpcRequest::BrightnessStatus, ipc::DEFAULT_TIMEOUT) {
+    match ipc::send::<serde_json::Value>(&ipc::RpcRequest::BrightnessStatus, ipc::DEFAULT_TIMEOUT) {
         Ok(payload) => {
             if json {
                 println!("{}", serde_json::to_string(&payload)?);
@@ -546,68 +509,42 @@ fn run_brightness_status(json: bool) -> Result<()> {
     }
 }
 
-/// The response payload is discarded; the exit code is the contract.
-fn strict_request(request: ipc::RpcRequest) -> Result<()> {
-    ipc::mutate::<serde_json::Value>(request, ipc::DEFAULT_TIMEOUT, Duration::ZERO)
-        .map(|_response| ())
-}
-
 fn run_hypr(command: HyprCommand) -> Result<()> {
     match command {
         HyprCommand::ToggleFloat => hypr::toggle_float(),
-        HyprCommand::LidSwitch(args) => {
-            let state = hypr::LidSwitchState::parse(&args.state)?;
-            hypr::handle_lid_switch(state, &args.internal, &args.open_spec)
-        }
+        HyprCommand::LidSwitch {
+            state,
+            internal,
+            open_spec,
+        } => hypr::handle_lid_switch(state, &internal, &open_spec),
         HyprCommand::ReclaimWorkspaces => hypr::reclaim_workspaces(),
-        HyprCommand::Input(command) => run_hypr_input(command),
-        HyprCommand::Monitors(command) => run_hypr_monitors(command),
-    }
-}
-
-fn run_hypr_input(command: HyprInputCommand) -> Result<()> {
-    match command {
-        HyprInputCommand::Status(args) => {
-            match ipc::send::<hypr::InputState>(
-                ipc::RpcRequest::HyprInputStatus,
-                ipc::DEFAULT_TIMEOUT,
-            ) {
-                Ok(state) => hypr::print_input_state(&state, args.json),
-                Err(error) if ipc::socket_unavailable(error.as_ref()) => {
-                    hypr::print_input_state(&hypr::load_effective_input_state()?, args.json)
-                }
-                Err(error) => Err(error),
+        HyprCommand::Input(command) => match command {
+            HyprInputCommand::Status(args) => {
+                let state = ipc::query_or(
+                    &ipc::RpcRequest::HyprInputStatus,
+                    hypr::load_effective_input_state,
+                )?;
+                hypr::print_input_state(&state, args.json)
             }
-        }
-        HyprInputCommand::Set(args) => strict_request(ipc::RpcRequest::HyprInputSet {
-            key: args.key,
-            value: args.value,
-        }),
-    }
-}
-
-fn run_hypr_monitors(command: HyprMonitorsCommand) -> Result<()> {
-    match command {
-        HyprMonitorsCommand::Status(args) => {
-            match ipc::send::<serde_json::Value>(
-                ipc::RpcRequest::HyprMonitorsStatus,
-                ipc::DEFAULT_TIMEOUT,
-            ) {
-                Ok(status) => displays::print_status_value(&status, args.json),
-                Err(error) if ipc::socket_unavailable(error.as_ref()) => {
-                    displays::print_direct_status(args.json)
-                }
-                Err(error) => Err(error),
+            HyprInputCommand::Set { key, value } => {
+                ipc::call(&ipc::RpcRequest::HyprInputSet { key, value })
             }
-        }
-        HyprMonitorsCommand::Primary(args) => {
-            strict_request(ipc::RpcRequest::HyprMonitorsPrimary {
-                selector: args.selector,
-            })
-        }
-        HyprMonitorsCommand::Layout(args) => strict_request(ipc::RpcRequest::HyprMonitorsLayout {
-            outputs: serde_json::from_str::<serde_json::Value>(&args.payload)?,
-        }),
+        },
+        HyprCommand::Monitors(command) => match command {
+            HyprMonitorsCommand::Status(args) => {
+                let status =
+                    ipc::query_or(&ipc::RpcRequest::HyprMonitorsStatus, displays::status)?;
+                displays::print_status(&status, args.json)
+            }
+            HyprMonitorsCommand::Primary { selector } => {
+                ipc::call(&ipc::RpcRequest::HyprMonitorsPrimary { selector })
+            }
+            HyprMonitorsCommand::Layout { payload } => {
+                ipc::call(&ipc::RpcRequest::HyprMonitorsLayout {
+                    outputs: serde_json::from_str(&payload)?,
+                })
+            }
+        },
     }
 }
 
@@ -616,14 +553,7 @@ fn run_heater(command: HeaterCommand) -> Result<()> {
         HeaterCommand::On => "start",
         HeaterCommand::Off => "stop",
     };
-    let status = std::process::Command::new("systemctl")
-        .args(["--user", verb, "heater.target"])
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("systemctl --user {verb} heater.target: {status}").into())
-    }
+    cmd::run(["systemctl", "--user", verb, "heater.target"])
 }
 
 #[cfg(test)]
@@ -636,12 +566,12 @@ mod tests {
             Cli::try_parse_from(["desktopctl", "hypr", "input", "set", "sensitivity", "-0.1"])
                 .expect("cli should parse");
 
-        let TopLevelCommand::Hypr(HyprCommand::Input(HyprInputCommand::Set(set_args))) =
+        let TopLevelCommand::Hypr(HyprCommand::Input(HyprInputCommand::Set { key, value })) =
             cli.command
         else {
             panic!("expected hypr input set command");
         };
-        assert_eq!(set_args.key, "sensitivity");
-        assert_eq!(set_args.value, "-0.1");
+        assert_eq!(key, "sensitivity");
+        assert_eq!(value, "-0.1");
     }
 }

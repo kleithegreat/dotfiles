@@ -104,24 +104,18 @@ QtObject {
 
     Component.onCompleted: refresh()
 
-    readonly property Process _status: Process {
+    readonly property JsonCommand _status: JsonCommand {
         id: status
         command: ["mullvad", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const data = JSON.parse(this.text);
-                    root.state = data.state || "disconnected";
-                    const place = (data.details && data.details.location) || {};
-                    root.country = place.country || "";
-                    root.city = place.city || "";
-                    root.ip = place.ipv4 || "";
-                    root.pending = "";
-                } catch (e) {
-                    root.state = "error";
-                }
-            }
+        onParsed: data => {
+            root.state = data.state || "disconnected";
+            const place = (data.details && data.details.location) || {};
+            root.country = place.country || "";
+            root.city = place.city || "";
+            root.ip = place.ipv4 || "";
+            root.pending = "";
         }
+        onFailed: root.state = "error"
         onExited: {
             if (root._refreshQueued) {
                 root._refreshQueued = false;

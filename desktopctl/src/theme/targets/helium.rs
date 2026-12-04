@@ -50,7 +50,7 @@ fn mark_clean_exit_in(config_dir: &Path) -> crate::Result<()> {
         if !path.exists() {
             continue;
         }
-        let mut root = load_preferences(&path)?;
+        let mut root = load_json_object(&path, false)?;
         merge_json_values(
             &mut root,
             serde_json::json!({ "profile": { "exit_type": "Normal" } }),
@@ -62,21 +62,32 @@ fn mark_clean_exit_in(config_dir: &Path) -> crate::Result<()> {
 }
 
 fn write_preferences(path: &Path, state: &ThemeState) -> crate::Result<()> {
-    // load_preferences guarantees an object root and merge_json_values preserves it.
-    let mut root = load_preferences(path)?;
+    // load_json_object guarantees an object root and merge_json_values preserves it.
+    let mut root = load_json_object(path, false)?;
     merge_json_values(&mut root, browser_theme_preferences());
-    clear_managed_browser_theme_customizations(&mut root);
+    remove_nested_keys(
+        &mut root,
+        &["browser", "theme"],
+        &[
+            "color_variant2",
+            "user_color2",
+            "color_variant",
+            "user_color",
+        ],
+    );
     merge_json_values(&mut root, font_preferences(state));
-    clear_managed_font_sizes(&mut root);
+    remove_nested_keys(
+        &mut root,
+        &["webkit", "webprefs"],
+        &["default_font_size", "default_fixed_font_size"],
+    );
 
     atomic_write(path, serde_json::to_string(&root)?.as_bytes())
 }
 
 fn active_profile_names(config_dir: &Path) -> crate::Result<Vec<String>> {
     let local_state_path = config_dir.join(LOCAL_STATE_FILE_NAME);
-    let Some(local_state) = load_optional_json_object(&local_state_path)? else {
-        return Ok(vec![DEFAULT_PROFILE_NAME.to_owned()]);
-    };
+    let local_state = load_json_object(&local_state_path, true)?;
 
     let mut profile_names = Vec::new();
     if let Some(entries) = local_state
@@ -103,50 +114,31 @@ fn active_profile_names(config_dir: &Path) -> crate::Result<Vec<String>> {
     Ok(profile_names)
 }
 
-fn load_preferences(path: &Path) -> crate::Result<Value> {
-    if !path.exists() {
-        return Ok(Value::Object(Map::new()));
-    }
-
-    let text = fs::read_to_string(path)?;
+fn load_json_object(path: &Path, lenient: bool) -> crate::Result<Value> {
+    let empty = || Value::Object(Map::new());
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(empty()),
+        Err(error) => return Err(error.into()),
+    };
     if text.trim().is_empty() {
-        return Ok(Value::Object(Map::new()));
+        return Ok(empty());
     }
 
-    let value: Value = serde_json::from_str(&text).map_err(|error| {
-        crate::invalid_data(format!("Invalid JSON in {}: {error}", path.display()))
-    })?;
-
-    if !value.is_object() {
-        return Err(crate::invalid_data(format!(
+    match serde_json::from_str::<Value>(&text) {
+        Ok(value) if value.is_object() => Ok(value),
+        _ if lenient => Ok(empty()),
+        Ok(_) => Err(crate::invalid_data(format!(
             "{}: expected top-level JSON object",
             path.display()
         ))
-        .into());
+        .into()),
+        Err(error) => Err(crate::invalid_data(format!(
+            "Invalid JSON in {}: {error}",
+            path.display()
+        ))
+        .into()),
     }
-
-    Ok(value)
-}
-
-fn load_optional_json_object(path: &Path) -> crate::Result<Option<Value>> {
-    if !path.exists() {
-        return Ok(None);
-    }
-
-    let text = fs::read_to_string(path)?;
-    if text.trim().is_empty() {
-        return Ok(None);
-    }
-
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return Ok(None);
-    };
-
-    if !value.is_object() {
-        return Ok(None);
-    }
-
-    Ok(Some(value))
 }
 
 fn is_safe_profile_name(name: &str) -> bool {
@@ -155,19 +147,18 @@ fn is_safe_profile_name(name: &str) -> bool {
 }
 
 fn font_preferences(state: &ThemeState) -> Value {
-    let mut fonts = Map::new();
-    for (family_key, font) in [
-        ("standard", &state.system_font),
-        ("sansserif", &state.system_font),
-        ("serif", &state.system_font),
-        ("fixed", &state.mono_font),
-    ] {
-        let mut script = Map::new();
-        script.insert(COMMON_SCRIPT.to_owned(), Value::String(font.clone()));
-        fonts.insert(family_key.to_owned(), Value::Object(script));
-    }
-
-    serde_json::json!({ "webkit": { "webprefs": { "fonts": fonts } } })
+    serde_json::json!({
+        "webkit": {
+            "webprefs": {
+                "fonts": {
+                    "standard": { COMMON_SCRIPT: state.system_font },
+                    "sansserif": { COMMON_SCRIPT: state.system_font },
+                    "serif": { COMMON_SCRIPT: state.system_font },
+                    "fixed": { COMMON_SCRIPT: state.mono_font },
+                }
+            }
+        }
+    })
 }
 
 fn browser_theme_preferences() -> Value {
@@ -180,38 +171,20 @@ fn browser_theme_preferences() -> Value {
     })
 }
 
-fn clear_managed_browser_theme_customizations(root: &mut Value) {
-    let Some(theme) = root
-        .get_mut("browser")
-        .and_then(Value::as_object_mut)
-        .and_then(|browser| browser.get_mut("theme"))
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-
-    for key in [
-        "color_variant2",
-        "user_color2",
-        "color_variant",
-        "user_color",
-    ] {
-        theme.remove(key);
+fn remove_nested_keys(root: &mut Value, path: &[&str], keys: &[&str]) {
+    let mut current = root;
+    for segment in path {
+        let Some(next) = current.get_mut(*segment) else {
+            return;
+        };
+        current = next;
     }
-}
-
-fn clear_managed_font_sizes(root: &mut Value) {
-    let Some(webprefs) = root
-        .get_mut("webkit")
-        .and_then(Value::as_object_mut)
-        .and_then(|webkit| webkit.get_mut("webprefs"))
-        .and_then(Value::as_object_mut)
-    else {
+    let Some(map) = current.as_object_mut() else {
         return;
     };
-
-    webprefs.remove("default_font_size");
-    webprefs.remove("default_fixed_font_size");
+    for key in keys {
+        map.remove(*key);
+    }
 }
 
 #[cfg(test)]
@@ -228,16 +201,17 @@ mod tests {
     fn write_preferences_creates_webkit_font_settings() {
         let dir = TempDir::new("helium-fonts-create").expect("temp dir");
         let path = dir.path().join("Preferences");
-        write_preferences(&path, &dummy_state()).expect("write succeeds");
+        let state = dummy_state();
+        write_preferences(&path, &state).expect("write succeeds");
         let written = read_json(&path);
 
         assert_eq!(
             written["webkit"]["webprefs"]["fonts"]["standard"][COMMON_SCRIPT],
-            Value::String("Overpass".to_owned())
+            Value::String(state.system_font.clone())
         );
         assert_eq!(
             written["webkit"]["webprefs"]["fonts"]["fixed"][COMMON_SCRIPT],
-            Value::String("JetBrains Mono Nerd Font".to_owned())
+            Value::String(state.mono_font)
         );
         assert_eq!(
             written["browser"]["theme"]["color_scheme2"],
@@ -339,7 +313,8 @@ mod tests {
         )
         .expect("fixture written");
 
-        write_preferences(&path, &dummy_state()).expect("write succeeds");
+        let state = dummy_state();
+        write_preferences(&path, &state).expect("write succeeds");
         let written = read_json(&path);
 
         assert_eq!(written["browser"]["show_home_button"], Value::Bool(true));
@@ -355,7 +330,7 @@ mod tests {
         );
         assert_eq!(
             written["webkit"]["webprefs"]["fonts"]["sansserif"][COMMON_SCRIPT],
-            Value::String("Overpass".to_owned())
+            Value::String(state.system_font)
         );
         assert!(
             written["webkit"]["webprefs"]

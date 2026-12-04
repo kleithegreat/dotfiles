@@ -20,7 +20,7 @@ pub(crate) fn expand_user_path(path: &str) -> crate::Result<PathBuf> {
     Ok(PathBuf::from(path))
 }
 
-pub(crate) fn unique_temp_path(path: &Path, tag: &str) -> io::Result<PathBuf> {
+pub(crate) fn prepare_temp_path(path: &Path, tag: &str) -> io::Result<PathBuf> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -31,7 +31,31 @@ pub(crate) fn unique_temp_path(path: &Path, tag: &str) -> io::Result<PathBuf> {
         .filter(|value| !value.is_empty())
         .unwrap_or("file");
     let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    Ok(parent.join(format!(".{tag}.{}.{seq}.{name}", process::id())))
+    let temp = parent.join(format!(".{tag}.{}.{seq}.{name}", process::id()));
+    if let Some(parent) = temp
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)?;
+    }
+    Ok(temp)
+}
+
+pub(crate) fn read_json_or_default<T: Default + serde::de::DeserializeOwned>(
+    path: &Path,
+) -> crate::Result<T> {
+    match fs::read(path) {
+        Ok(contents) => Ok(serde_json::from_slice(&contents)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) fn write_json<T: serde::Serialize + ?Sized>(
+    path: &Path,
+    value: &T,
+) -> crate::Result<()> {
+    atomic_write(path, &serde_json::to_vec_pretty(value)?)
 }
 
 /// Unchanged content is left in place: watchers such as Hyprland's config
@@ -44,14 +68,7 @@ pub(crate) fn atomic_write(path: &Path, content: &[u8]) -> crate::Result<()> {
         return Ok(());
     }
 
-    let temp_path = unique_temp_path(path, "tmp")?;
-    if let Some(parent) = temp_path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        fs::create_dir_all(parent)?;
-    }
-
+    let temp_path = prepare_temp_path(path, "tmp")?;
     let existing_perms = existing.map(|meta| meta.permissions());
 
     let write_result = (|| -> io::Result<()> {
@@ -77,13 +94,7 @@ pub(crate) fn atomic_write(path: &Path, content: &[u8]) -> crate::Result<()> {
 
 /// Atomically replace `link_path` with a symlink to `target`.
 pub(crate) fn replace_with_symlink(link_path: &Path, target: &Path) -> crate::Result<()> {
-    let temp_link = unique_temp_path(link_path, "lnk")?;
-    if let Some(parent) = temp_link
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        fs::create_dir_all(parent)?;
-    }
+    let temp_link = prepare_temp_path(link_path, "lnk")?;
 
     let link_result = (|| -> io::Result<()> {
         symlink(target, &temp_link)?;
@@ -95,6 +106,10 @@ pub(crate) fn replace_with_symlink(link_path: &Path, target: &Path) -> crate::Re
         return Err(error.into());
     }
     Ok(())
+}
+
+pub(crate) fn shell_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r"'\''"))
 }
 
 /// Unescape a single Lua string literal body (matching `hypr::lua_str`).

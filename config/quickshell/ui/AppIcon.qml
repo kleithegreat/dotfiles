@@ -11,7 +11,16 @@ Item {
     property int size: 28
 
     // Check existence first so missing theme icons do not load Qt's magenta checkerboard ([[quickshell]]).
-    readonly property string resolvedPath: iconName !== "" ? Quickshell.iconPath(iconName, true) : ""
+    readonly property string resolvedPath: {
+        if (iconName === "")
+            return "";
+        const themed = iconName.match(/^image:\/\/icon\/([^?]+)/);
+        if (themed)
+            return Quickshell.iconPath(decodeURIComponent(themed[1]), true) !== "" ? iconName : "";
+        if (iconName.indexOf("://") >= 0 || iconName.charAt(0) === "/")
+            return iconName;
+        return Quickshell.iconPath(iconName, true);
+    }
 
     implicitWidth: size
     implicitHeight: size

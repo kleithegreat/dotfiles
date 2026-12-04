@@ -4,27 +4,19 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     property bool saving: false
     property string removing: ""
     property var captured: ["scheme", "icons"]
     property string schemeFilter: "all"
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
+    Ui.Group {
+        title: "Appearance"
 
-        Ui.Group {
-            title: "Appearance"
-
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: "night-light"
+        Ui.ListRow {
+            icon: "night-light"
                 title: "Browser dark mode"
                 subtitle: "Helium & web content"
                 interactive: false
@@ -160,7 +152,6 @@ Ui.Scroll {
                             }
 
                             Ui.ListRow {
-                                Layout.fillWidth: true
                                 icon: "palette"
                                 title: presetEntry.modelData
                                 onClicked: Sys.Appearance.applyPreset(presetEntry.modelData)
@@ -233,5 +224,4 @@ Ui.Scroll {
                 }
             }
         }
-    }
 }

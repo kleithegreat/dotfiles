@@ -27,7 +27,7 @@
 
 ### No card at all means bluetoothd is not running experimental
 `AdvertisementMonitorManager1` is only exported with `Experimental = true`
-(`system/physical-host.nix`), and a switch does not restart bluetoothd to pick
+(`system/services.nix`), and a switch does not restart bluetoothd to pick
 it up: `systemctl restart bluetooth`. Without it the daemon logs "no proximity
 monitor" and everything else (the AAP channel, Control Center, Settings) still
 works, so the card is the only symptom. The Bluetooth adapter is also off at
@@ -39,7 +39,7 @@ and nothing here registers one. The shell's pair then completes for the
 session only: audio plays, `Paired` stays false, the device vanishes from
 BlueZ on disconnect, and every reconnect fails with "Authentication Failed"
 because the AirPods kept their key. `AlwaysPairable` in
-`system/physical-host.nix` is what makes it bond.
+`system/services.nix` is what makes it bond.
 
 ### `Failed to Add Adv Patterns Monitor with status 0x0a` is a stale kernel add
 An add that fails while the adapter is off (status `0x03`) leaves its pending

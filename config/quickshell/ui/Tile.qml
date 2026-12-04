@@ -69,16 +69,13 @@ Pressable {
             id: pop
             running: false
 
-            NumberAnimation {
+            Anim {
                 to: 1.22
                 duration: Motion.instant
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Motion.standard
             }
-            NumberAnimation {
+            Anim {
                 to: 1
                 duration: Motion.settled
-                easing.type: Easing.BezierSpline
                 easing.bezierCurve: Motion.spring
             }
         }

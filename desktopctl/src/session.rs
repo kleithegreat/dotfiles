@@ -122,7 +122,7 @@ impl State {
     }
 
     pub(crate) fn persist(&self) -> Result<()> {
-        crate::fs_util::atomic_write(&path("state.json")?, &serde_json::to_vec_pretty(self)?)
+        crate::fs_util::write_json(&path("state.json")?, self)
     }
 }
 
@@ -133,11 +133,7 @@ fn path(name: &str) -> io::Result<PathBuf> {
 }
 
 fn load<T: Default + for<'de> Deserialize<'de>>(name: &str) -> Result<T> {
-    match fs::read(path(name)?) {
-        Ok(contents) => Ok(serde_json::from_slice(&contents)?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
-        Err(error) => Err(error.into()),
-    }
+    crate::fs_util::read_json_or_default(&path(name)?)
 }
 
 /// Load the state, first promoting a recording left by an earlier Hyprland
@@ -195,10 +191,7 @@ pub(crate) fn record() -> Result<Recording> {
 }
 
 pub(crate) fn persist_recording(recording: &Recording) -> Result<()> {
-    crate::fs_util::atomic_write(
-        &path("recording.json")?,
-        &serde_json::to_vec_pretty(recording)?,
-    )
+    crate::fs_util::write_json(&path("recording.json")?, recording)
 }
 
 fn children(pid: i64) -> Vec<i64> {
@@ -407,26 +400,29 @@ fn determined(saved: &[&Window], opened: &[&hypr::WindowInfo]) -> bool {
 }
 
 fn exec_on_workspace(app: &App, window: &Window) -> String {
+    use crate::fs_util::shell_single_quote;
     let mut command = app.command.to_owned();
     if let Some(cwd) = window.cwd.as_deref().filter(|cwd| cwd.is_dir()) {
         command.push_str(&format!(
             " --working-directory {}",
-            sh_quote(&cwd.to_string_lossy())
+            shell_single_quote(&cwd.to_string_lossy())
         ));
     }
     if let Some(session) = &window.claude_session {
-        let script = format!("claude --resume {}; exec \"$SHELL\"", sh_quote(session));
-        command.push_str(&format!(" --command sh -c {}", sh_quote(&script)));
+        let script = format!(
+            "claude --resume {}; exec \"$SHELL\"",
+            shell_single_quote(session)
+        );
+        command.push_str(&format!(
+            " --command sh -c {}",
+            shell_single_quote(&script)
+        ));
     }
     format!(
         "hl.exec_cmd({}, {{ workspace = {} }})",
         hypr::lua_str(&command),
         hypr::lua_str(&format!("{} silent", window.workspace)),
     )
-}
-
-fn sh_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 fn workspace_selector(name: &str) -> String {
@@ -471,15 +467,9 @@ fn assign<'a>(saved: &[&'a Window], opened: &[&hypr::WindowInfo]) -> Vec<(String
 pub fn run(command: crate::SessionCommand) -> Result<()> {
     match command {
         crate::SessionCommand::Status(args) => {
-            let status = match ipc::send::<serde_json::Value>(
-                ipc::RpcRequest::SessionStatus,
-                ipc::DEFAULT_TIMEOUT,
-            ) {
-                Err(error) if ipc::socket_unavailable(error.as_ref()) => {
-                    load::<State>("state.json")?.status()
-                }
-                status => status?,
-            };
+            let status = ipc::query_or(&ipc::RpcRequest::SessionStatus, || {
+                Ok(load::<State>("state.json")?.status())
+            })?;
             if args.json {
                 println!("{status}");
             } else {
@@ -490,29 +480,18 @@ pub fn run(command: crate::SessionCommand) -> Result<()> {
             }
             Ok(())
         }
-        crate::SessionCommand::Automatic(args) => request(
-            ipc::RpcRequest::SessionAutomatic {
-                automatic: args.enabled,
-            },
-            0,
-        )
-        .map(drop),
-        crate::SessionCommand::Restore(args) => request(
-            ipc::RpcRequest::SessionRestore {
-                if_automatic: args.if_automatic,
-            },
-            args.wait.wait_daemon,
-        )
-        .map(drop),
+        crate::SessionCommand::Automatic { enabled } => {
+            ipc::call(&ipc::RpcRequest::SessionAutomatic { automatic: enabled })
+        }
+        crate::SessionCommand::Restore { if_automatic, wait } => {
+            ipc::mutate::<serde_json::Value>(
+                &ipc::RpcRequest::SessionRestore { if_automatic },
+                SETTLE_DEADLINE + ipc::DEFAULT_TIMEOUT,
+                Duration::from_secs(wait.wait_daemon),
+            )
+            .map(drop)
+        }
     }
-}
-
-fn request(request: ipc::RpcRequest, wait_daemon: u64) -> Result<serde_json::Value> {
-    ipc::mutate(
-        request,
-        SETTLE_DEADLINE + ipc::DEFAULT_TIMEOUT,
-        Duration::from_secs(wait_daemon),
-    )
 }
 
 #[cfg(test)]
@@ -639,7 +618,10 @@ mod tests {
             exec_on_workspace(&APPS[0], &window),
             r#"hl.exec_cmd("alacritty --working-directory '/'", { workspace = "special:scratch silent" })"#
         );
-        assert_eq!(sh_quote("/a b/it's"), r"'/a b/it'\''s'");
+        assert_eq!(
+            crate::fs_util::shell_single_quote("/a b/it's"),
+            r"'/a b/it'\''s'"
+        );
     }
 
     #[test]

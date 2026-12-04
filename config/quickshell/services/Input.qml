@@ -34,8 +34,7 @@ QtObject {
     }
 
     function refresh() {
-        if (!status.running)
-            status.running = true;
+        status.trigger();
     }
 
     function _ingest(data) {
@@ -67,16 +66,9 @@ QtObject {
         }
     }
 
-    readonly property Process _status: Process {
+    readonly property JsonCommand _status: JsonCommand {
         id: status
         command: ["desktopctl", "hypr", "input", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root._ingest(JSON.parse(this.text));
-                } catch (e) {
-                }
-            }
-        }
+        onParsed: data => root._ingest(data)
     }
 }

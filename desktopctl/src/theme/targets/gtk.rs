@@ -8,7 +8,7 @@ use crate::{
         schema::{ColorScheme, ThemeState},
     },
 };
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 const GTK3_SETTINGS: &str = "~/.config/gtk-3.0/settings.ini";
 const GTK4_SETTINGS: &str = "~/.config/gtk-4.0/settings.ini";
@@ -42,43 +42,44 @@ fn color_preference(state: &ThemeState) -> &'static str {
 }
 
 /// libadwaita's named colors, which adw-gtk3 shares.
-fn named_colors(colors: &ColorScheme) -> Vec<(&'static str, String)> {
-    let on = |plate: &str| color::readable_on_ends(plate, &colors.bg, &colors.fg);
-    let fg = || colors.fg.clone();
-    let chrome = || colors.bg1.clone();
+fn named_colors(colors: &ColorScheme) -> Vec<(&'static str, Cow<'_, str>)> {
+    let on = |plate: &str| Cow::Owned(color::readable_on_ends(plate, &colors.bg, &colors.fg));
+    let fg = Cow::Borrowed(colors.fg.as_str());
+    let bg = Cow::Borrowed(colors.bg.as_str());
+    let chrome = Cow::Borrowed(colors.bg1.as_str());
     vec![
-        ("accent_bg_color", colors.accent.clone()),
+        ("accent_bg_color", Cow::Borrowed(colors.accent.as_str())),
         ("accent_fg_color", on(&colors.accent)),
-        ("destructive_bg_color", colors.red.clone()),
+        ("destructive_bg_color", Cow::Borrowed(colors.red.as_str())),
         ("destructive_fg_color", on(&colors.red)),
-        ("success_bg_color", colors.green.clone()),
+        ("success_bg_color", Cow::Borrowed(colors.green.as_str())),
         ("success_fg_color", on(&colors.green)),
-        ("warning_bg_color", colors.yellow.clone()),
+        ("warning_bg_color", Cow::Borrowed(colors.yellow.as_str())),
         ("warning_fg_color", on(&colors.yellow)),
-        ("error_bg_color", colors.red.clone()),
+        ("error_bg_color", Cow::Borrowed(colors.red.as_str())),
         ("error_fg_color", on(&colors.red)),
-        ("window_bg_color", colors.bg.clone()),
-        ("window_fg_color", fg()),
-        ("view_bg_color", colors.bg.clone()),
-        ("view_fg_color", fg()),
-        ("headerbar_bg_color", chrome()),
-        ("headerbar_backdrop_color", chrome()),
-        ("headerbar_fg_color", fg()),
-        ("headerbar_border_color", fg()),
-        ("sidebar_bg_color", chrome()),
-        ("sidebar_backdrop_color", chrome()),
-        ("sidebar_fg_color", fg()),
-        ("secondary_sidebar_bg_color", chrome()),
-        ("secondary_sidebar_backdrop_color", chrome()),
-        ("secondary_sidebar_fg_color", fg()),
-        ("card_bg_color", chrome()),
-        ("card_fg_color", fg()),
-        ("dialog_bg_color", chrome()),
-        ("dialog_fg_color", fg()),
-        ("popover_bg_color", chrome()),
-        ("popover_fg_color", fg()),
-        ("thumbnail_bg_color", chrome()),
-        ("thumbnail_fg_color", fg()),
+        ("window_bg_color", bg.clone()),
+        ("window_fg_color", fg.clone()),
+        ("view_bg_color", bg),
+        ("view_fg_color", fg.clone()),
+        ("headerbar_bg_color", chrome.clone()),
+        ("headerbar_backdrop_color", chrome.clone()),
+        ("headerbar_fg_color", fg.clone()),
+        ("headerbar_border_color", fg.clone()),
+        ("sidebar_bg_color", chrome.clone()),
+        ("sidebar_backdrop_color", chrome.clone()),
+        ("sidebar_fg_color", fg.clone()),
+        ("secondary_sidebar_bg_color", chrome.clone()),
+        ("secondary_sidebar_backdrop_color", chrome.clone()),
+        ("secondary_sidebar_fg_color", fg.clone()),
+        ("card_bg_color", chrome.clone()),
+        ("card_fg_color", fg.clone()),
+        ("dialog_bg_color", chrome.clone()),
+        ("dialog_fg_color", fg.clone()),
+        ("popover_bg_color", chrome.clone()),
+        ("popover_fg_color", fg.clone()),
+        ("thumbnail_bg_color", chrome),
+        ("thumbnail_fg_color", fg),
     ]
 }
 
@@ -94,11 +95,13 @@ fn standalone_lightness(colors: &ColorScheme) -> &'static str {
 /// Everything libadwaita's `@media (prefers-color-scheme: dark)` blocks
 /// change, set from the scheme's own appearance. The portal preference those
 /// blocks follow is the browser's, so any value left out here leaks it.
-fn appearance_colors(colors: &ColorScheme) -> Vec<(&'static str, String)> {
+fn appearance_colors(colors: &ColorScheme) -> Vec<(&'static str, Cow<'static, str>)> {
     let dark = colors.is_dark();
-    let pick = |light: &str, dark_value: &str| if dark { dark_value } else { light }.to_owned();
+    let pick = |light: &'static str, dark_value: &'static str| {
+        Cow::Borrowed(if dark { dark_value } else { light })
+    };
     let lightness = standalone_lightness(colors);
-    let standalone = |role: &str| format!("oklab(from @{role}_bg_color {lightness} a b)");
+    let standalone = |role: &str| Cow::Owned(format!("oklab(from @{role}_bg_color {lightness} a b)"));
     vec![
         ("accent_color", standalone("accent")),
         ("destructive_color", standalone("destructive")),
@@ -145,7 +148,7 @@ fn appearance_colors(colors: &ColorScheme) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn define_colors(defines: &[(&str, String)]) -> String {
+fn define_colors(defines: &[(&str, Cow<'_, str>)]) -> String {
     let mut css = String::new();
     for (name, value) in defines {
         writeln!(css, "@define-color {name} {value};").expect("writing to a String");
@@ -256,12 +259,13 @@ mod tests {
     #[test]
     fn text_on_status_fills_is_readable() {
         for scheme in repo_schemes() {
-            let colors = named_colors(&load_repo_colors(&scheme));
+            let scheme_colors = load_repo_colors(&scheme);
+            let colors = named_colors(&scheme_colors);
             let get = |name: &str| {
                 colors
                     .iter()
                     .find(|(key, _)| *key == name)
-                    .map(|(_, value)| value.as_str())
+                    .map(|(_, value)| value.as_ref())
                     .expect("named color present")
             };
             for role in ["accent", "destructive", "success", "warning", "error"] {

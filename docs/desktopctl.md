@@ -31,6 +31,10 @@
   entry.
 - Keep new logic in small pure helpers with tests; the subprocess choreography
   around `hyprctl`, `hyprsunset`, `brightnessctl` and `ddcutil` should not grow.
+- The daemon's focus tracker is the only writer of focus aggregates into
+  `desktopctl.db` (published on `"focus"` as `focus.changed`). Totals exclude
+  `__locked__`, `Desktop`, `Quickshell` and empty classes so percentages sum to
+  100 while locked time stays in SQLite.
 
 ## Quirks
 
@@ -74,3 +78,8 @@ userspace. `dell-wmi-report-fn-lock-button.patch` reports it as `KEY_FN_ESC`
 `FnLockMode` attribute does (`EnableSecondary` = media keys), and it is
 root-only until `fn-lock-readable.service` opens it. Delete the patch once
 upstream maps the key.
+
+### The desktop-entry index is built once at daemon startup
+An app installed later shows its raw class until a daemon restart (the data is
+fine). A wrong label for an installed app means its `StartupWMClass` or file
+stem doesn't match the class Hyprland reports.

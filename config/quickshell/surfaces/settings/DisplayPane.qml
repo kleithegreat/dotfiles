@@ -4,10 +4,8 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     // Staged edits, applied as one chunk; see docs/quickshell.md.
     property var edits: ({})
@@ -38,18 +36,19 @@ Ui.Scroll {
         return monitor[key];
     }
 
-    function stateFor(monitor) {
+    function stateFor(monitor, usePending) {
+        const read = key => usePending ? pendingFor(monitor, key) : monitor[key];
         return {
             name: monitor.name,
-            width: pendingFor(monitor, "width"),
-            height: pendingFor(monitor, "height"),
-            refreshRate: pendingFor(monitor, "refreshRate"),
-            x: pendingFor(monitor, "x"),
-            y: pendingFor(monitor, "y"),
-            scale: pendingFor(monitor, "scale"),
-            transform: pendingFor(monitor, "transform"),
-            vrr: pendingFor(monitor, "vrr"),
-            disabled: pendingFor(monitor, "disabled")
+            width: read("width"),
+            height: read("height"),
+            refreshRate: read("refreshRate"),
+            x: read("x"),
+            y: read("y"),
+            scale: read("scale"),
+            transform: read("transform"),
+            vrr: read("vrr"),
+            disabled: read("disabled")
         };
     }
 
@@ -58,19 +57,8 @@ Ui.Scroll {
         if (!dirty)
             return;
 
-        const states = Sys.Displays.monitors.map(monitor => stateFor(monitor));
-        const previous = Sys.Displays.monitors.map(monitor => ({
-            name: monitor.name,
-            width: monitor.width,
-            height: monitor.height,
-            refreshRate: monitor.refreshRate,
-            x: monitor.x,
-            y: monitor.y,
-            scale: monitor.scale,
-            transform: monitor.transform,
-            vrr: monitor.vrr,
-            disabled: monitor.disabled
-        }));
+        const states = Sys.Displays.monitors.map(monitor => stateFor(monitor, true));
+        const previous = Sys.Displays.monitors.map(monitor => stateFor(monitor, false));
         if (!Sys.Displays.apply(states))
             return;
 
@@ -86,7 +74,7 @@ Ui.Scroll {
     function keep() {
         confirmLeft = 0;
         countdown.stop();
-        Sys.Displays.saveLayout(appliedStates.length > 0 ? appliedStates : Sys.Displays.monitors.map(monitor => stateFor(monitor)));
+        Sys.Displays.saveLayout(appliedStates.length > 0 ? appliedStates : Sys.Displays.monitors.map(monitor => stateFor(monitor, true)));
         snapshot = [];
         appliedStates = [];
     }
@@ -130,13 +118,8 @@ Ui.Scroll {
         return modes;
     }
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
-
-        Ui.Disclosure {
-            open: root.confirmLeft > 0
+    Ui.Disclosure {
+        open: root.confirmLeft > 0
 
             Ui.Card {
                 Layout.fillWidth: true
@@ -215,7 +198,6 @@ Ui.Scroll {
                 title: monitor.name + " · " + (monitor.description || "Display")
 
                 Ui.ListRow {
-                    Layout.fillWidth: true
                     icon: "monitor"
                     title: "Enabled"
                     interactive: false
@@ -232,7 +214,6 @@ Ui.Scroll {
                 }
 
                 Ui.ListRow {
-                    Layout.fillWidth: true
                     icon: "layout"
                     title: "Main display"
                     subtitle: Sys.Displays.primary === "" ? "Automatic" : "Primary"
@@ -279,7 +260,6 @@ Ui.Scroll {
                 }
 
                 Ui.ListRow {
-                    Layout.fillWidth: true
                     title: "Scale"
                     interactive: false
 
@@ -296,7 +276,6 @@ Ui.Scroll {
                 }
 
                 Ui.ListRow {
-                    Layout.fillWidth: true
                     title: "Rotation"
                     interactive: false
 
@@ -313,7 +292,6 @@ Ui.Scroll {
                 }
 
                 Ui.ListRow {
-                    Layout.fillWidth: true
                     title: "Variable refresh rate"
                     interactive: false
 
@@ -355,7 +333,6 @@ Ui.Scroll {
             title: "Night Light"
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "night-light"
                 title: "Night Light"
                 subtitle: Sys.NightLight.running ? Sys.NightLight.temperature + "K" : "Off"
@@ -374,7 +351,6 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 title: "Schedule"
                 interactive: false
 
@@ -400,5 +376,4 @@ Ui.Scroll {
                 onCommitted: Sys.NightLight.commitTemperature()
             }
         }
-    }
 }

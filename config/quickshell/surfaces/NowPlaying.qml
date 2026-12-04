@@ -36,30 +36,11 @@ Drawer {
             Layout.fillWidth: true
             spacing: Metrics.s3
 
-            Ui.Card {
+            Ui.Thumbnail {
                 Layout.preferredWidth: root.art
                 Layout.preferredHeight: root.art
-                radius: Metrics.rCard
-                clip: true
-
-                Image {
-                    id: cover
-                    anchors.fill: parent
-                    source: root.player?.trackArtUrl ?? ""
-                    fillMode: Image.PreserveAspectCrop
-                    sourceSize.width: Math.round(root.art * Screen.devicePixelRatio)
-                    sourceSize.height: Math.round(root.art * Screen.devicePixelRatio)
-                    smooth: true
-                    visible: status === Image.Ready
-                }
-
-                Ui.Icon {
-                    anchors.centerIn: parent
-                    name: "music"
-                    size: Metrics.iconXl
-                    color: Theme.textQuaternary
-                    visible: cover.status !== Image.Ready
-                }
+                source: root.player?.trackArtUrl ?? ""
+                fallback: "music"
             }
 
             ColumnLayout {

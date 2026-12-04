@@ -90,9 +90,6 @@ Style rules. They are mechanical: either the code follows them or it doesn't.
 - Cross-dependencies inside `pkgs.optimized` are wired explicitly with
   `.override`. A package that silently links the stock build of another
   optimized package puts two copies of it in the closure.
-- Shared helpers go in `lib/<namespace>.nix`, which takes `{ self }` and
-  returns the attrset to merge into `lib`. `lib/default.nix` picks it up with
-  no registration step.
 - `let inherit (lib.lists) head;` with the full submodule path, never
   `inherit (lib) head`. Exception: names that have no submodule path.
 - Never `rec`. Use a `let` binding or `lib.fixedPoints.fix`.

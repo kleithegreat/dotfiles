@@ -41,23 +41,15 @@ struct CursorEnv {
 
 impl CursorEnv {
     fn resolve(overrides: CursorEnv) -> Self {
-        let mut env_state = Self {
-            xcursor_theme: env::var("XCURSOR_THEME").ok(),
-            hyprcursor_theme: None,
-            xcursor_size: env::var("XCURSOR_SIZE").ok(),
-        };
-
-        if let Some(value) = overrides.xcursor_theme {
-            env_state.xcursor_theme = Some(value);
+        Self {
+            xcursor_theme: overrides
+                .xcursor_theme
+                .or_else(|| env::var("XCURSOR_THEME").ok()),
+            hyprcursor_theme: overrides.hyprcursor_theme,
+            xcursor_size: overrides
+                .xcursor_size
+                .or_else(|| env::var("XCURSOR_SIZE").ok()),
         }
-        if let Some(value) = overrides.hyprcursor_theme {
-            env_state.hyprcursor_theme = Some(value);
-        }
-        if let Some(value) = overrides.xcursor_size {
-            env_state.xcursor_size = Some(value);
-        }
-
-        env_state
     }
 }
 
@@ -73,7 +65,10 @@ fn parse_cursor_conf(path: &Path) -> io::Result<CursorEnv> {
     let mut overrides = CursorEnv::default();
     for line in BufReader::new(file).lines() {
         let line = line?;
-        let Some((key, value)) = parse_lua_field(&line) else {
+        let Some((key, value)) = crate::hypr::parse_lua_table_field(&line) else {
+            continue;
+        };
+        let Some(value) = crate::fs_util::unescape_lua_str(value) else {
             continue;
         };
         match key {
@@ -85,24 +80,6 @@ fn parse_cursor_conf(path: &Path) -> io::Result<CursorEnv> {
     }
 
     Ok(overrides)
-}
-
-/// Pull `KEY = "value",` out of the generated Lua cursor table. The generator
-/// writes one flat field per line, so a full Lua parser would be overkill.
-fn parse_lua_field(line: &str) -> Option<(&str, String)> {
-    let (key, rest) = line.split_once('=')?;
-    let key = key.trim();
-    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return None;
-    }
-
-    let rest = rest.trim().trim_end_matches(',').trim();
-    let quoted = rest.strip_prefix('"')?.strip_suffix('"')?;
-
-    // Reverse the escaping applied by the generator's lua_str.
-    let value = crate::fs_util::unescape_lua_str(quoted)?;
-
-    Some((key, value))
 }
 
 #[cfg(test)]

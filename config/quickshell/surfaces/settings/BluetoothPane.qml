@@ -4,23 +4,15 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     Component.onCompleted: Sys.Bluetooth.seek("settings", true)
     Component.onDestruction: Sys.Bluetooth.seek("settings", false)
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
-
-        Ui.Group {
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: Sys.Bluetooth.icon
+    Ui.Group {
+        Ui.ListRow {
+            icon: Sys.Bluetooth.icon
                 title: "Bluetooth"
                 subtitle: Sys.Bluetooth.available ? Sys.Bluetooth.label : "No adapter"
                 interactive: false
@@ -54,7 +46,6 @@ Ui.Scroll {
                     }
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         icon: device.modelData.connected ? "bluetooth-connected" : "bluetooth-on"
                         iconColor: device.modelData.connected ? Theme.accent : Theme.textSecondary
                         title: device.modelData.name
@@ -116,7 +107,6 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 visible: Sys.AirPods.hasAwareness
                 title: "Conversation awareness"
                 interactive: false
@@ -174,7 +164,6 @@ Ui.Scroll {
                     }
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         icon: "bluetooth-on"
                         title: nearbyRow.modelData.name
                         subtitle: nearbyRow.pairing ? "Pairing…" : nearbyRow.modelData.address
@@ -187,11 +176,9 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 visible: Sys.Bluetooth.discovered.length === 0
                 title: Sys.Bluetooth.discovering ? "Looking for devices" : "No devices found"
                 interactive: false
             }
         }
-    }
 }

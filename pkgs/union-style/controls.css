@@ -34,7 +34,8 @@ toolbutton.raised {
     background-color: var(--fill);
     box-shadow: none;
 
-    &:checked {
+    &:checked,
+    &.menu-open {
         border: var(--control-border);
         background-color: var(--fill-pressed);
     }
@@ -57,11 +58,6 @@ toolbutton.raised {
     &:disabled {
         border-color: var(--clear);
         background-color: var(--fill-disabled);
-    }
-
-    &.menu-open {
-        border: var(--control-border);
-        background-color: var(--fill-pressed);
     }
 }
 
@@ -397,14 +393,13 @@ radiodelegate,
 switchdelegate,
 swipedelegate,
 itemviewitem {
-    &:hovered {
+    &:hovered,
+    &:active-focus {
         border: none;
         background-color: var(--fill);
     }
 
     &:active-focus {
-        border: none;
-        background-color: var(--fill);
         outline: none;
     }
 

@@ -1,7 +1,8 @@
-use super::Target;
+use super::{Target, title_case_kebab};
 use crate::{
     cmd::{find_command, spawn_detached},
     fs_util::atomic_write,
+    hypr::lua_str,
     paths,
     theme::{
         color::readable_on_ends,
@@ -9,7 +10,6 @@ use crate::{
     },
 };
 use std::{
-    fmt::Write as _,
     fs,
     path::PathBuf,
     process::{Command, Stdio},
@@ -119,90 +119,55 @@ fn theme_output_path(theme_name: &str) -> crate::Result<PathBuf> {
 }
 
 fn render_theme(theme_name: &str, colors: &ColorScheme) -> String {
-    let mut rendered = String::new();
     let variant = colors.appearance.as_str();
-
-    writeln!(&mut rendered, "[meta]").expect("string write should succeed");
-    writeln!(
-        &mut rendered,
-        "name = {}",
-        toml_string(&display_name(theme_name))
+    format!(
+        concat!(
+            "[meta]\n",
+            "name = {name}\n",
+            "description = {desc}\n",
+            "variant = {variant_q}\n",
+            "inherits = {inherits}\n\n",
+            "[colors.core]\n",
+            "background = {bg}\n",
+            "foreground = {fg}\n",
+            "secondary_background = {bg1}\n",
+            "border = {bg3}\n",
+            "accent = {accent}\n",
+            "accent_foreground = {accent_fg}\n\n",
+            "[colors.accents]\n",
+            "blue = {blue}\n",
+            "green = {green}\n",
+            "magenta = {purple}\n",
+            "orange = {orange}\n",
+            "purple = {purple}\n",
+            "red = {red}\n",
+            "yellow = {yellow}\n",
+            "cyan = {cyan}\n\n",
+            "[colors.list.item.selection]\n",
+            "background = {bg2}\n",
+            "secondary_background = {bg1}\n\n",
+            "[colors.grid.item]\n",
+            "background = {bg1}\n",
+        ),
+        name = lua_str(&title_case_kebab(theme_name)),
+        desc = lua_str(&format!("Generated from desktopctl theme {theme_name}")),
+        variant_q = lua_str(variant),
+        inherits = lua_str(&format!("vicinae-{variant}")),
+        bg = lua_str(&colors.bg),
+        fg = lua_str(&colors.fg),
+        bg1 = lua_str(&colors.bg1),
+        bg2 = lua_str(&colors.bg2),
+        bg3 = lua_str(&colors.bg3),
+        accent = lua_str(&colors.accent),
+        accent_fg = lua_str(&readable_on_ends(&colors.accent, &colors.bg, &colors.fg)),
+        blue = lua_str(&colors.blue),
+        green = lua_str(&colors.green),
+        purple = lua_str(&colors.purple),
+        orange = lua_str(&colors.orange),
+        red = lua_str(&colors.red),
+        yellow = lua_str(&colors.yellow),
+        cyan = lua_str(&colors.cyan),
     )
-    .expect("string write should succeed");
-    writeln!(
-        &mut rendered,
-        "description = {}",
-        toml_string(&format!("Generated from desktopctl theme {theme_name}"))
-    )
-    .expect("string write should succeed");
-    writeln!(&mut rendered, "variant = {}", toml_string(variant))
-        .expect("string write should succeed");
-    writeln!(
-        &mut rendered,
-        "inherits = {}",
-        toml_string(&format!("vicinae-{variant}"))
-    )
-    .expect("string write should succeed");
-    writeln!(&mut rendered).expect("string write should succeed");
-
-    writeln!(&mut rendered, "[colors.core]").expect("string write should succeed");
-    write_color(&mut rendered, "background", &colors.bg);
-    write_color(&mut rendered, "foreground", &colors.fg);
-    write_color(&mut rendered, "secondary_background", &colors.bg1);
-    write_color(&mut rendered, "border", &colors.bg3);
-    write_color(&mut rendered, "accent", &colors.accent);
-    write_color(
-        &mut rendered,
-        "accent_foreground",
-        &readable_on_ends(&colors.accent, &colors.bg, &colors.fg),
-    );
-    writeln!(&mut rendered).expect("string write should succeed");
-
-    writeln!(&mut rendered, "[colors.accents]").expect("string write should succeed");
-    write_color(&mut rendered, "blue", &colors.blue);
-    write_color(&mut rendered, "green", &colors.green);
-    write_color(&mut rendered, "magenta", &colors.purple);
-    write_color(&mut rendered, "orange", &colors.orange);
-    write_color(&mut rendered, "purple", &colors.purple);
-    write_color(&mut rendered, "red", &colors.red);
-    write_color(&mut rendered, "yellow", &colors.yellow);
-    write_color(&mut rendered, "cyan", &colors.cyan);
-    writeln!(&mut rendered).expect("string write should succeed");
-
-    writeln!(&mut rendered, "[colors.list.item.selection]").expect("string write should succeed");
-    write_color(&mut rendered, "background", &colors.bg2);
-    write_color(&mut rendered, "secondary_background", &colors.bg1);
-    writeln!(&mut rendered).expect("string write should succeed");
-
-    writeln!(&mut rendered, "[colors.grid.item]").expect("string write should succeed");
-    write_color(&mut rendered, "background", &colors.bg1);
-
-    rendered
-}
-
-fn write_color(rendered: &mut String, key: &str, value: &str) {
-    writeln!(rendered, "{key} = {}", toml_string(value)).expect("string write should succeed");
-}
-
-fn toml_string(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn display_name(theme_name: &str) -> String {
-    theme_name
-        .split('-')
-        .filter(|segment| !segment.is_empty())
-        .map(title_case_segment)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn title_case_segment(segment: &str) -> String {
-    let mut chars = segment.chars();
-    match chars.next() {
-        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
-        None => String::new(),
-    }
 }
 
 #[cfg(test)]
@@ -242,9 +207,10 @@ mod tests {
         assert!(!themes_dir.join("solarized-light.toml").exists());
         assert!(themes_dir.join("custom.toml").exists());
 
-        let rendered = generate(&colors, &dummy_state()).expect("generate succeeds");
+        let state = dummy_state();
+        let rendered = generate(&colors, &state).expect("generate succeeds");
         let value: Value = serde_json::from_str(&rendered).expect("valid json");
-        assert_eq!(value["font"]["normal"]["family"], "Overpass");
+        assert_eq!(value["font"]["normal"]["family"], state.system_font);
         assert_eq!(value["theme"]["dark"]["name"], "solarized-dark");
         assert_eq!(value["theme"]["light"]["name"], "solarized-dark");
     }

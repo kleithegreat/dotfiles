@@ -42,7 +42,6 @@ pub async fn run(
 ) {
     loop {
         if *shutdown.borrow() {
-            health.set_stopped("hypr-events");
             return;
         }
 
@@ -51,7 +50,6 @@ pub async fn run(
             Err(error) => {
                 health.set_degraded("hypr-events", error.to_string());
                 if wait_retry(&mut shutdown).await {
-                    health.set_stopped("hypr-events");
                     return;
                 }
                 continue;
@@ -67,7 +65,6 @@ pub async fn run(
                     tokio::select! {
                         changed = shutdown.changed() => {
                             if changed.is_err() || *shutdown.borrow() {
-                                health.set_stopped("hypr-events");
                                 return;
                             }
                         }
@@ -96,7 +93,6 @@ pub async fn run(
         }
 
         if wait_retry(&mut shutdown).await {
-            health.set_stopped("hypr-events");
             return;
         }
     }

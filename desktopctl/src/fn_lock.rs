@@ -7,7 +7,7 @@ use crate::{
     Result,
     ipc::{self, RpcRequest},
 };
-use std::{fs, io, time::Duration};
+use std::{fs, io};
 
 const MODE: &str =
     "/sys/devices/virtual/firmware-attributes/dell-wmi-sysman/attributes/FnLockMode/current_value";
@@ -26,10 +26,5 @@ fn parse(mode: &str) -> io::Result<bool> {
 }
 
 pub fn run() -> Result<()> {
-    ipc::mutate::<serde_json::Value>(
-        RpcRequest::FnLockAnnounce,
-        ipc::DEFAULT_TIMEOUT,
-        Duration::ZERO,
-    )
-    .map(drop)
+    ipc::call(&RpcRequest::FnLockAnnounce)
 }

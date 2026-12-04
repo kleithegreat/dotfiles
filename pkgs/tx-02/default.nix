@@ -78,25 +78,12 @@ for filename, fam, style, weight, os2w, oblique in specs:
     tt.save(os.path.join(out_dir, filename))
 PY
 
-    python3 - <<'PY'
-import concurrent.futures, glob, os, subprocess
-
-workers = max(1, int(os.environ.get("NIX_BUILD_CORES", "1")))
-with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-    hint_jobs = [
-        ["psautohint", "--output", os.path.join("hinted", os.path.basename(path)), path]
-        for path in sorted(glob.glob("prep/*.otf"))
-    ]
-    for future in [pool.submit(subprocess.run, cmd, check=True) for cmd in hint_jobs]:
-        future.result()
-
-    patch_jobs = []
-    for path in sorted(glob.glob("hinted/*.otf")):
-        patch_jobs.append(["nerd-font-patcher", "--complete", "--no-progressbars", "--quiet", "--outputdir", "patched", path])
-        patch_jobs.append(["nerd-font-patcher", "--complete", "--mono", "--no-progressbars", "--quiet", "--outputdir", "patched", path])
-    for future in [pool.submit(subprocess.run, cmd, check=True) for cmd in patch_jobs]:
-        future.result()
-PY
+    (
+      cd prep
+      printf '%s\0' *.otf | xargs --null --max-procs="$NIX_BUILD_CORES" --replace={} psautohint --output ../hinted/{} {}
+    )
+    printf '%s\0' hinted/*.otf | xargs --null --max-procs="$NIX_BUILD_CORES" --max-args=1 nerd-font-patcher --complete --no-progressbars --quiet --outputdir patched
+    printf '%s\0' hinted/*.otf | xargs --null --max-procs="$NIX_BUILD_CORES" --max-args=1 nerd-font-patcher --complete --mono --no-progressbars --quiet --outputdir patched
 
     runHook postBuild
   '';

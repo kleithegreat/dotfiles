@@ -4,10 +4,8 @@ import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     readonly property var history: Sys.Power.history
     readonly property var levels: history.levels ?? []
@@ -35,13 +33,8 @@ Ui.Scroll {
             Sys.Heater.refresh();
     }
 
-    ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
-
-        Ui.Group {
-            title: "Battery"
+    Ui.Group {
+        title: "Battery"
             visible: Sys.Power.present
 
             ColumnLayout {
@@ -152,7 +145,6 @@ Ui.Scroll {
                     }
 
                     Ui.ListRow {
-                        Layout.fillWidth: true
                         title: app.entry?.name ?? ""
                         subtitle: (app.entry?.wh ?? 0).toFixed(1) + " Wh"
                         interactive: false
@@ -203,7 +195,6 @@ Ui.Scroll {
             footnote: Sys.Power.chargeError !== "" ? Sys.Power.chargeError : Sys.Power.chargeKnown ? "Charging mode: " + Sys.Power.chargeMode : ""
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "bolt"
                 title: "Limit charging"
                 subtitle: Sys.Power.chargeCapped ? "Stops at " + (Sys.Power.chargeStop > 0 ? Sys.Power.chargeStop : Sys.Power.chargeCeiling) + "%" : "Charge to full"
@@ -223,7 +214,6 @@ Ui.Scroll {
             visible: Sys.Host.heater
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "flame"
                 title: "Heater mode"
                 interactive: false
@@ -241,7 +231,6 @@ Ui.Scroll {
             title: "Keep awake"
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "zzz"
                 title: "Prevent idle sleep"
                 interactive: false
@@ -259,7 +248,6 @@ Ui.Scroll {
             }
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 visible: Sys.Host.laptop
                 icon: "laptop"
                 title: "Ignore lid close"
@@ -272,5 +260,4 @@ Ui.Scroll {
                 }
             }
         }
-    }
 }

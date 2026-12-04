@@ -100,22 +100,14 @@ Drawer {
                             anchors.margins: Metrics.s3
                             spacing: Metrics.s3
 
-                            Ui.Card {
+                            Ui.Thumbnail {
                                 Layout.preferredWidth: 36
                                 Layout.preferredHeight: 36
                                 Layout.alignment: Qt.AlignTop
                                 radius: Metrics.rControl
-                                clip: true
+                                cache: false
+                                source: entry.image
                                 visible: entry.image !== ""
-
-                                Image {
-                                    anchors.fill: parent
-                                    source: entry.image
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: false
-                                    smooth: true
-                                }
                             }
 
                             ColumnLayout {

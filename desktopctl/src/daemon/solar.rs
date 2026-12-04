@@ -35,7 +35,6 @@ pub async fn run(
 
     loop {
         if *shutdown.borrow() {
-            health.set_stopped("solar scheduler");
             return Ok(());
         }
 
@@ -51,7 +50,6 @@ pub async fn run(
             tokio::select! {
                 changed = shutdown.changed() => {
                     if changed.is_err() || *shutdown.borrow() {
-                        health.set_stopped("solar scheduler");
                         return Ok(());
                     }
                 }

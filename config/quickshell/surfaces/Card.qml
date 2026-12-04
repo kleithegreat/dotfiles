@@ -9,8 +9,16 @@ import qs.ui as Ui
 PanelWindow {
     id: window
 
-    property bool shown: false
+    property string live: ""
+    // Kept through the exit so the card does not go blank while it leaves.
+    property string step: ""
+    property bool shown: live !== ""
     default property alias content: body.data
+
+    onLiveChanged: {
+        if (live !== "")
+            step = live;
+    }
 
     readonly property int cardElevation: 30
     readonly property int pad: Metrics.shadowReach(cardElevation)

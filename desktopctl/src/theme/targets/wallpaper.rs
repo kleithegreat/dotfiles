@@ -1,7 +1,7 @@
 use super::Target;
 use crate::{
     cmd::{self, find_command},
-    fs_util::{expand_user_path, unique_temp_path},
+    fs_util::{expand_user_path, prepare_temp_path},
     paths,
     theme::{
         fnv1a_fingerprint,
@@ -179,7 +179,7 @@ pub fn on_apply(colors: &ColorScheme, state: &ThemeState) -> crate::Result<()> {
                     return Ok(());
                 }
 
-                let temp_filtered = unique_temp_path(&filtered, "lutgen")?;
+                let temp_filtered = prepare_temp_path(&filtered, "lutgen")?;
                 let mut lutgen = vec![
                     "lutgen".to_owned(),
                     "apply".to_owned(),

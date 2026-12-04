@@ -1,20 +1,14 @@
 use crate::{
     daemon::{
-        SubsystemHealth,
-        airdrop::AirDropController,
-        airpods::AirPodsController,
-        brightness::BrightnessController,
-        focus::FocusState,
-        hypr::HyprController,
-        night_light::Controller,
-        power::PowerHistory,
+        SnapshotSlot, SubsystemHealth, airdrop::AirDropController, airpods::AirPodsController,
+        brightness::BrightnessController, hypr::HyprController, night_light::Controller,
         session::SessionController,
         theme::{ThemeController, ThemeJob},
     },
     ipc::{self, EventEnvelope, RpcRequest, StepDirection},
     theme::{ApplyScope, DarkHintOrigin},
 };
-use serde::Deserialize;
+use serde::Serialize;
 use std::{io, os::unix::fs::FileTypeExt, path::Path, sync::Arc, time::Instant};
 use tokio::{
     fs,
@@ -24,13 +18,6 @@ use tokio::{
 };
 
 const MAX_IPC_LINE_BYTES: usize = 256 * 1024;
-
-#[derive(Debug, Deserialize)]
-struct Request {
-    method: String,
-    #[serde(default)]
-    params: serde_json::Value,
-}
 
 /// Fan-out handle for daemon-side change events. Controllers publish after a
 /// successful commit; subscribed connections forward matching events.
@@ -77,8 +64,8 @@ pub struct ServerContext {
     pub hypr: HyprController,
     pub session: SessionController,
     pub brightness: BrightnessController,
-    pub power: PowerHistory,
-    pub focus: FocusState,
+    pub power: SnapshotSlot,
+    pub focus: SnapshotSlot,
     pub health: SubsystemHealth,
     pub started_at: Instant,
     pub events: Events,
@@ -195,15 +182,7 @@ async fn handle_client(stream: UnixStream, context: ServerContext) -> io::Result
             continue;
         }
 
-        let wire = match serde_json::from_str::<Request>(&line) {
-            Ok(request) => request,
-            Err(error) => {
-                write_error(&mut writer, format!("invalid request: {error}")).await?;
-                continue;
-            }
-        };
-
-        let rpc = match RpcRequest::from_wire(&wire.method, wire.params) {
+        let rpc = match RpcRequest::from_line(&line) {
             Ok(rpc) => rpc,
             Err(message) => {
                 write_error(&mut writer, message).await?;
@@ -235,25 +214,26 @@ async fn handle_client(stream: UnixStream, context: ServerContext) -> io::Result
 }
 
 async fn respond(rpc: RpcRequest, context: &ServerContext) -> Result<serde_json::Value, String> {
+    macro_rules! blocking_call {
+        ($field:expr, |$handle:ident| $body:expr) => {{
+            let $handle = $field.clone();
+            blocking(move || $body).await
+        }};
+    }
+
     match rpc {
         RpcRequest::Ping => Ok(serde_json::json!({ "pong": true })),
         RpcRequest::DaemonStatus => Ok(daemon_status_value(context)),
         RpcRequest::Subscribe { .. } => Err("subscribe already handled".to_owned()),
-        RpcRequest::NightLightStatus => {
-            let controller = context.night_light.clone();
-            blocking(move || controller.status()).await
-        }
+        RpcRequest::NightLightStatus => blocking_call!(context.night_light, |c| c.status()),
         RpcRequest::NightLightSet { mode, temperature } => {
-            let controller = context.night_light.clone();
-            blocking(move || controller.set_mode(mode, temperature)).await
+            blocking_call!(context.night_light, |c| c.set_mode(mode, temperature))
         }
-        RpcRequest::NightLightToggle => {
-            let controller = context.night_light.clone();
-            blocking(move || controller.toggle()).await
-        }
+        RpcRequest::NightLightToggle => blocking_call!(context.night_light, |c| c.toggle()),
         RpcRequest::ThemeStatus => {
             blocking(|| {
-                crate::theme::resolve::load_state().map(|state| crate::theme::state_json(&state))
+                let state = crate::theme::resolve::load_state()?;
+                Ok(serde_json::to_value(&state)?)
             })
             .await
         }
@@ -280,57 +260,40 @@ async fn respond(rpc: RpcRequest, context: &ServerContext) -> Result<serde_json:
         RpcRequest::ThemePresetDelete { name } => {
             to_value(context.theme.request(ThemeJob::PresetDelete { name }).await)
         }
-        RpcRequest::HyprInputStatus => {
-            let hypr = context.hypr.clone();
-            blocking(move || hypr.input_status()).await
-        }
+        RpcRequest::HyprInputStatus => blocking_call!(context.hypr, |h| h.input_status()),
         RpcRequest::HyprInputSet { key, value } => {
-            let hypr = context.hypr.clone();
-            blocking(move || hypr.input_set(&key, &value)).await
+            blocking_call!(context.hypr, |h| h.input_set(&key, &value))
         }
-        RpcRequest::HyprMonitorsStatus => {
-            let hypr = context.hypr.clone();
-            blocking(move || hypr.monitors_status()).await
-        }
+        RpcRequest::HyprMonitorsStatus => blocking_call!(context.hypr, |h| h.monitors_status()),
         RpcRequest::HyprMonitorsPrimary { selector } => {
-            let hypr = context.hypr.clone();
-            blocking(move || hypr.monitors_primary(&selector)).await
+            blocking_call!(context.hypr, |h| h.monitors_primary(&selector))
         }
         RpcRequest::HyprMonitorsLayout { outputs } => {
-            let hypr = context.hypr.clone();
-            blocking(move || hypr.monitors_layout(&outputs)).await
+            blocking_call!(context.hypr, |h| h.monitors_layout(&outputs))
         }
         RpcRequest::SessionStatus => to_value(context.session.status()),
         RpcRequest::SessionAutomatic { automatic } => {
             to_value(context.session.set_automatic(automatic))
         }
         RpcRequest::SessionRestore { if_automatic } => {
-            let session = context.session.clone();
-            blocking(move || session.restore(if_automatic)).await
+            blocking_call!(context.session, |s| s.restore(if_automatic))
         }
-        RpcRequest::BrightnessStatus => {
-            let brightness = context.brightness.clone();
-            blocking(move || brightness.status()).await
-        }
+        RpcRequest::BrightnessStatus => blocking_call!(context.brightness, |b| b.status()),
         RpcRequest::BrightnessSet { device, percent } => {
-            let brightness = context.brightness.clone();
-            blocking(move || brightness.set(device.as_deref(), percent)).await
+            blocking_call!(context.brightness, |b| b.set(device.as_deref(), percent))
         }
         RpcRequest::BrightnessStep { device, direction } => {
             let step = match direction {
                 StepDirection::Up => 1.0,
                 StepDirection::Down => -1.0,
             };
-            let brightness = context.brightness.clone();
-            blocking(move || brightness.step(device.as_deref(), step)).await
+            blocking_call!(context.brightness, |b| b.step(device.as_deref(), step))
         }
         RpcRequest::BrightnessDim { device } => {
-            let brightness = context.brightness.clone();
-            blocking(move || brightness.dim(device.as_deref())).await
+            blocking_call!(context.brightness, |b| b.dim(device.as_deref()))
         }
         RpcRequest::BrightnessRestore { device } => {
-            let brightness = context.brightness.clone();
-            blocking(move || brightness.restore(device.as_deref())).await
+            blocking_call!(context.brightness, |b| b.restore(device.as_deref()))
         }
         RpcRequest::AirDropStatus => to_value(context.airdrop.status()),
         RpcRequest::AirDropVisible { enabled } => to_value(context.airdrop.visible(enabled).await),
@@ -472,12 +435,11 @@ async fn push_snapshots<W: AsyncWrite + Unpin>(
             }
             "theme" => {
                 if let Ok(state) = blocking(|| {
-                    crate::theme::resolve::load_state().map(|state| {
-                        serde_json::json!({
-                            "state": crate::theme::state_json(&state),
-                            "changed_keys": [],
-                        })
-                    })
+                    let state = crate::theme::resolve::load_state()?;
+                    Ok(serde_json::json!({
+                        "state": state,
+                        "changed_keys": [],
+                    }))
                 })
                 .await
                 {
@@ -570,34 +532,31 @@ async fn write_brightness_snapshot<W: AsyncWrite + Unpin>(
     write_event(writer, &event).await
 }
 
-async fn write_event<W: AsyncWrite + Unpin>(
+async fn write_json_line<T: Serialize, W: AsyncWrite + Unpin>(
     writer: &mut W,
-    event: &EventEnvelope,
+    value: &T,
 ) -> io::Result<()> {
-    let payload = serde_json::to_string(event)?;
+    let payload = serde_json::to_string(value)?;
     writer.write_all(payload.as_bytes()).await?;
     writer.write_all(b"\n").await
 }
 
-async fn write_ok<T: serde::Serialize, W: AsyncWrite + Unpin>(
+async fn write_event<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    event: &EventEnvelope,
+) -> io::Result<()> {
+    write_json_line(writer, event).await
+}
+
+async fn write_ok<T: Serialize, W: AsyncWrite + Unpin>(
     writer: &mut W,
     data: T,
 ) -> io::Result<()> {
-    let response = serde_json::json!({
-        "ok": true,
-        "data": data,
-    });
-    writer.write_all(response.to_string().as_bytes()).await?;
-    writer.write_all(b"\n").await
+    write_json_line(writer, &serde_json::json!({ "ok": true, "data": data })).await
 }
 
 async fn write_error<W: AsyncWrite + Unpin>(writer: &mut W, error: String) -> io::Result<()> {
-    let response = serde_json::json!({
-        "ok": false,
-        "error": error,
-    });
-    writer.write_all(response.to_string().as_bytes()).await?;
-    writer.write_all(b"\n").await
+    write_json_line(writer, &serde_json::json!({ "ok": false, "error": error })).await
 }
 
 #[cfg(test)]
@@ -635,15 +594,12 @@ mod tests {
                 .expect("error")
                 .starts_with("invalid request:")
         );
+        assert_eq!(responses[2]["ok"], serde_json::json!(false));
         assert!(
-            responses[2]["error"]
+            responses[3]["error"]
                 .as_str()
                 .expect("error")
-                .starts_with("invalid params for night_light.set:")
-        );
-        assert_eq!(
-            responses[3],
-            serde_json::json!({ "ok": false, "error": "unsupported method: unknown.method" })
+                .contains("unknown.method")
         );
         assert_eq!(responses[4]["ok"], serde_json::json!(false));
 
@@ -716,6 +672,17 @@ mod tests {
         ]
     }
 
+    async fn next_json(
+        lines: &mut tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
+    ) -> serde_json::Value {
+        let line = lines
+            .next_line()
+            .await
+            .expect("read line")
+            .expect("expected line");
+        serde_json::from_str(&line).expect("valid json")
+    }
+
     // Held across awaits on purpose: the guard scopes the env for the whole current-thread test.
     #[allow(clippy::await_holding_lock)]
     #[tokio::test]
@@ -738,40 +705,18 @@ mod tests {
             .expect("write subscribe");
 
         let mut lines = BufReader::new(reader).lines();
-        let reply: serde_json::Value = serde_json::from_str(
-            &lines
-                .next_line()
-                .await
-                .expect("read reply")
-                .expect("reply line"),
-        )
-        .expect("valid reply json");
         assert_eq!(
-            reply,
+            next_json(&mut lines).await,
             serde_json::json!({ "ok": true, "data": { "subscribed": ["theme"] } })
         );
 
         // First pushed line is the theme snapshot, then presets snapshot.
-        let snapshot: serde_json::Value = serde_json::from_str(
-            &lines
-                .next_line()
-                .await
-                .expect("read snapshot")
-                .expect("snapshot line"),
-        )
-        .expect("valid snapshot json");
+        let snapshot = next_json(&mut lines).await;
         assert_eq!(snapshot["event"], serde_json::json!("theme.changed"));
         assert_eq!(snapshot["data"]["changed_keys"], serde_json::json!([]));
         assert!(snapshot["data"]["state"].is_object());
 
-        let presets_snapshot: serde_json::Value = serde_json::from_str(
-            &lines
-                .next_line()
-                .await
-                .expect("read presets snapshot")
-                .expect("presets snapshot line"),
-        )
-        .expect("valid presets json");
+        let presets_snapshot = next_json(&mut lines).await;
         assert_eq!(
             presets_snapshot["event"],
             serde_json::json!("theme.presets_changed")
@@ -788,16 +733,8 @@ mod tests {
         );
 
         // The night_light event is filtered out; the theme event arrives.
-        let event: serde_json::Value = serde_json::from_str(
-            &lines
-                .next_line()
-                .await
-                .expect("read event")
-                .expect("event line"),
-        )
-        .expect("valid event json");
         assert_eq!(
-            event,
+            next_json(&mut lines).await,
             serde_json::json!({
                 "event": "theme.changed",
                 "data": { "changed_keys": ["wallpaper"] },
@@ -809,15 +746,7 @@ mod tests {
             .write_all(b"{\"method\":\"ping\"}\n")
             .await
             .expect("write ping");
-        let refusal: serde_json::Value = serde_json::from_str(
-            &lines
-                .next_line()
-                .await
-                .expect("read refusal")
-                .expect("refusal line"),
-        )
-        .expect("valid refusal json");
-        assert_eq!(refusal["ok"], serde_json::json!(false));
+        assert_eq!(next_json(&mut lines).await["ok"], serde_json::json!(false));
 
         writer.shutdown().await.expect("shutdown writer");
         server_task.await.expect("server task should finish");

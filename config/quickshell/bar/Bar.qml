@@ -16,10 +16,9 @@ Item {
     Clock {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
+        shell: bar.state
         hint: "Calendar and weather"
         surface: "calendar"
-        onMoved: (name, at) => bar.state.setOrigin(name, at)
-        onActivated: anchor => bar.state.open("calendar", anchor)
     }
 
     RowLayout {
@@ -42,10 +41,9 @@ Item {
         }
 
         NowPlaying {
+            shell: bar.state
             hint: "Now playing"
             surface: "media"
-            onMoved: (name, at) => bar.state.setOrigin(name, at)
-            onActivated: anchor => bar.state.open("media", anchor)
         }
     }
 
@@ -56,36 +54,33 @@ Item {
         spacing: Metrics.barSpacing
 
         Tray {
-            state: bar.state
+            shell: bar.state
         }
 
         RowLayout {
             spacing: 2
 
             Status {
+                shell: bar.state
                 surface: "control"
-                onMoved: (name, at) => bar.state.setOrigin(name, at)
                 hint: Sys.Network.label + " · " + Sys.Audio.percent + "% volume" + (Sys.Power.present ? " · " + Sys.Power.percent + "% battery" : "")
-                onActivated: anchor => bar.state.open("control", anchor)
             }
 
             Glyph {
+                shell: bar.state
                 icon: Sys.Notifications.dnd ? "bell-off" : "bell"
                 badge: Sys.Notifications.historyCount > 0 && !Sys.Notifications.dnd
                 surface: "notifications"
-                onMoved: (name, at) => bar.state.setOrigin(name, at)
                 hint: Sys.Notifications.dnd ? "Do Not Disturb" : Sys.Notifications.historyCount > 0 ? Sys.Notifications.historyCount + " notifications" : "Notifications"
                 tint: Sys.Notifications.dnd ? Theme.textQuaternary : hovered ? Theme.text : Theme.textSecondary
-                onActivated: anchor => bar.state.open("notifications", anchor)
             }
 
             Glyph {
+                shell: bar.state
                 icon: "power"
                 surface: "session"
-                onMoved: (name, at) => bar.state.setOrigin(name, at)
                 hint: "Session"
                 tint: hovered ? Theme.critical : Theme.textSecondary
-                onActivated: anchor => bar.state.open("session", anchor)
             }
         }
     }

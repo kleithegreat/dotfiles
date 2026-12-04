@@ -16,7 +16,6 @@ RowLayout {
     property alias minimum: slider.minimum
     property alias maximum: slider.maximum
     property alias pending: slider.pending
-    property alias interactive: slider.interactive
     property alias claimsDrag: slider.claimsDrag
     readonly property alias shown: slider.shown
 

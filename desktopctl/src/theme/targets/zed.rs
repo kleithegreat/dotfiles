@@ -63,6 +63,7 @@ mod tests {
         let colors = load_repo_colors("nord");
         let mut state = dummy_state();
         state.mono_font = "TX02 Nerd Font".to_owned();
+        state.zed_mono_font_size_offset = 4;
         state.mono_font_metrics = Some(MonoFontMetrics::scaled(0.55 / 0.518));
 
         let rendered = generate(&colors, &state).expect("zed settings");

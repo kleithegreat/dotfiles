@@ -20,9 +20,8 @@ Item {
     // Optional horizontal reference line (0..1 fraction).
     property real referenceValue: -1
     property string referenceLabel: ""
-    // Interactive bar selection & hover feedback.
+    // Interactive bar hover feedback.
     property bool interactive: false
-    property int selectedIndex: -1
     property int hoveredIndex: -1
 
     signal barClicked(int index)

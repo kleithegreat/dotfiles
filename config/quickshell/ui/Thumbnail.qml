@@ -9,6 +9,7 @@ Item {
     property string fallback: "photo"
     property real radius: Metrics.rCard
     property int maxSourceWidth: 0
+    property bool cache: true
     readonly property bool loaded: picture.status === Image.Ready
 
     Rectangle {
@@ -31,7 +32,7 @@ Item {
         anchors.fill: parent
         source: root.source
         asynchronous: true
-        cache: true
+        cache: root.cache
         smooth: true
         fillMode: Image.PreserveAspectCrop
         sourceSize.width: {

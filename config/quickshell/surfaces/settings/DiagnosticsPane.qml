@@ -1,14 +1,11 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Io
 import qs
 import qs.ui as Ui
 import qs.services as Sys
 
-Ui.Scroll {
+Ui.Pane {
     id: root
-
-    contentHeight: body.height
 
     property var daemonSubsystems: []
     property int daemonPid: 0
@@ -16,8 +13,7 @@ Ui.Scroll {
     property int daemonSubscribers: 0
 
     function refreshDaemon() {
-        if (!daemonStatus.running)
-            daemonStatus.running = true;
+        daemonStatus.trigger();
     }
 
     function ingestSubsystems(map) {
@@ -56,22 +52,16 @@ Ui.Scroll {
         }
     }
 
-    Process {
+    Sys.JsonCommand {
         id: daemonStatus
         command: ["desktopctl", "daemon", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const data = JSON.parse(this.text);
-                    root.daemonPid = data.pid || 0;
-                    root.daemonUptime = data.uptime_secs || 0;
-                    root.daemonSubscribers = data.subscribers || 0;
-                    root.ingestSubsystems(data.subsystems || {});
-                } catch (e) {
-                    root.daemonSubsystems = [];
-                }
-            }
+        onParsed: data => {
+            root.daemonPid = data.pid || 0;
+            root.daemonUptime = data.uptime_secs || 0;
+            root.daemonSubscribers = data.subscribers || 0;
+            root.ingestSubsystems(data.subsystems || {});
         }
+        onFailed: root.daemonSubsystems = []
     }
 
     function verdict(value, good, fair) {
@@ -105,15 +95,10 @@ Ui.Scroll {
         return verdict(Sys.NetworkProbe.internetPing, 40, 90);
     }
 
+    // ── Network Vitals ─────────────────────────────────────────────────
     ColumnLayout {
-        id: body
-        width: root.width
-        spacing: Metrics.s4
-
-        // ── Network Vitals ─────────────────────────────────────────────────
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Metrics.s2
+        Layout.fillWidth: true
+        spacing: Metrics.s2
 
             RowLayout {
                 Layout.fillWidth: true
@@ -188,7 +173,6 @@ Ui.Scroll {
             title: "Throughput"
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "speed"
                 title: "Speed & Bufferbloat"
                 subtitle: Sys.NetworkProbe.testingSpeed ? "Running transfer…" : Sys.NetworkProbe.bloat > 0 ? "Idle " + root.ms(Sys.NetworkProbe.idleLatency) + " → Loaded " + root.ms(Sys.NetworkProbe.loadedLatency) : "Ready"
@@ -378,7 +362,6 @@ Ui.Scroll {
                             }
 
                             Ui.ListRow {
-                                Layout.fillWidth: true
                                 title: "Channel " + chan.modelData.channel
                                 subtitle: chan.modelData.count + (chan.modelData.count === 1 ? " network" : " networks")
                                 interactive: false
@@ -431,7 +414,6 @@ Ui.Scroll {
             title: "Desktop Daemon"
 
             Ui.ListRow {
-                Layout.fillWidth: true
                 icon: "stethoscope"
                 iconColor: Sys.Desktopctl.ready ? Theme.positive : Theme.critical
                 title: Sys.Desktopctl.ready ? "Connected" : "Disconnected"
@@ -507,5 +489,4 @@ Ui.Scroll {
                 }
             }
         }
-    }
 }

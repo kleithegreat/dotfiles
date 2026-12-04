@@ -94,6 +94,92 @@ Item {
         userMenuOpen = false;
     }
 
+    component CardShadow: RectangularShadow {
+        property real boxRadius: 12
+        anchors.fill: parent
+        radius: boxRadius
+        blur: 14
+        spread: 0
+        offset: Qt.vector2d(0, 4)
+        color: root.cShadow
+        cached: true
+        z: -1
+    }
+
+    component PopupRow: Rectangle {
+        id: row
+        required property bool selected
+        required property string label
+        signal picked()
+
+        width: ListView.view ? ListView.view.width : 200
+        height: 36
+        radius: 9
+        color: rowMouse.pressed ? root.cPress : (rowMouse.containsMouse ? root.cHover : "transparent")
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 8
+
+            Rectangle {
+                Layout.preferredWidth: 6
+                Layout.preferredHeight: 6
+                radius: 3
+                color: row.selected ? root.cAccent : "transparent"
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: row.label
+                color: row.selected ? root.cFg : root.cFg2
+                font.family: root.systemFont
+                font.pixelSize: root.baseFontSize + 1
+                font.weight: row.selected ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+            }
+        }
+
+        MouseArea {
+            id: rowMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: row.picked()
+        }
+    }
+
+    component PopupMenu: Rectangle {
+        id: menu
+        property int maxListHeight: 240
+        property alias model: list.model
+        property alias delegate: list.delegate
+
+        height: list.implicitHeight + 12
+        radius: 14
+        color: root.cBg
+        border.width: 1
+        border.color: root.cBorder
+        antialiasing: true
+        z: 10
+
+        CardShadow {
+            boxRadius: menu.radius
+            blur: 18
+            offset: Qt.vector2d(0, 6)
+        }
+
+        ListView {
+            id: list
+            anchors.fill: parent
+            anchors.margins: 6
+            spacing: 2
+            implicitHeight: Math.min(contentHeight, menu.maxListHeight)
+            clip: true
+        }
+    }
+
     function submitLogin() {
         if (loggingIn || typeof sddm === "undefined" || currentUserName === "")
             return;
@@ -222,14 +308,12 @@ Item {
                 y: 12
             }
 
-            RectangularShadow {
+            CardShadow {
                 anchors.fill: card
-                radius: card.radius
+                boxRadius: card.radius
                 blur: 24
-                spread: 0
                 offset: Qt.vector2d(0, 8)
-                color: root.cShadow
-                cached: true
+                z: 0
             }
 
             Rectangle {
@@ -436,93 +520,30 @@ Item {
                 }
             }
 
-            Rectangle {
+            PopupMenu {
                 id: userPopup
                 visible: root.userMenuOpen && userProxy.count > 1
                 width: 240
-                height: userList.implicitHeight + 12
+                maxListHeight: 220
                 anchors.top: card.top
                 anchors.topMargin: 64
                 anchors.horizontalCenter: card.horizontalCenter
-                radius: 14
-                color: root.cBg
-                border.width: 1
-                border.color: root.cBorder
-                antialiasing: true
-                z: 10
+                model: typeof userModel !== "undefined" ? userModel : null
 
-                RectangularShadow {
-                    anchors.fill: parent
-                    radius: parent.radius
-                    blur: 18
-                    spread: 0
-                    offset: Qt.vector2d(0, 6)
-                    color: root.cShadow
-                    cached: true
-                    z: -1
-                }
+                delegate: PopupRow {
+                    required property int index
+                    required property string name
+                    required property string realName
 
-                ListView {
-                    id: userList
-                    anchors.fill: parent
-                    anchors.margins: 6
-                    spacing: 2
-                    implicitHeight: Math.min(contentHeight, 220)
-                    clip: true
-                    model: typeof userModel !== "undefined" ? userModel : null
-
-                    delegate: Rectangle {
-                        id: userRowItem
-                        required property int index
-                        required property string name
-                        required property string realName
-                        readonly property string rowDisplayName: realName !== "" ? realName : name
-
-                        width: userList.width
-                        height: 36
-                        radius: 9
-                        color: itemMouse.pressed
-                            ? root.cPress
-                            : (itemMouse.containsMouse ? root.cHover : "transparent")
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 8
-
-                            Rectangle {
-                                Layout.preferredWidth: 6
-                                Layout.preferredHeight: 6
-                                radius: 3
-                                color: userRowItem.index === root.userIndex ? root.cAccent : "transparent"
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: userRowItem.rowDisplayName
-                                color: userRowItem.index === root.userIndex ? root.cFg : root.cFg2
-                                font.family: root.systemFont
-                                font.pixelSize: root.baseFontSize + 1
-                                font.weight: userRowItem.index === root.userIndex ? Font.DemiBold : Font.Normal
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        MouseArea {
-                            id: itemMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.userIndex = userRowItem.index;
-                                root.userMenuOpen = false;
-                                root.authFailed = false;
-                                root.errorText = "";
-                                passwordInput.text = "";
-                                passwordInput.forceActiveFocus();
-                            }
-                        }
+                    selected: index === root.userIndex
+                    label: realName !== "" ? realName : name
+                    onPicked: {
+                        root.userIndex = index;
+                        root.userMenuOpen = false;
+                        root.authFailed = false;
+                        root.errorText = "";
+                        passwordInput.text = "";
+                        passwordInput.forceActiveFocus();
                     }
                 }
             }
@@ -558,89 +579,25 @@ Item {
             NumberAnimation { target: cardOffset; property: "x"; to: 0; duration: 55; easing.type: Easing.OutQuad }
         }
 
-        Rectangle {
+        PopupMenu {
             id: sessionPopup
             visible: root.sessionMenuOpen && sessionProxy.count > 0
             width: Math.max(sessionPill.width, 220)
-            height: sessionList.implicitHeight + 12
             anchors.left: sessionPill.left
             anchors.bottom: sessionPill.top
             anchors.bottomMargin: 8
-            radius: 14
-            color: root.cBg
-            border.width: 1
-            border.color: root.cBorder
-            antialiasing: true
-            z: 10
+            model: typeof sessionModel !== "undefined" ? sessionModel : null
 
-            RectangularShadow {
-                anchors.fill: parent
-                radius: parent.radius
-                blur: 18
-                spread: 0
-                offset: Qt.vector2d(0, 6)
-                color: root.cShadow
-                cached: true
-                z: -1
-            }
+            delegate: PopupRow {
+                required property int index
+                required property string name
 
-            ListView {
-                id: sessionList
-                anchors.fill: parent
-                anchors.margins: 6
-                spacing: 2
-                implicitHeight: Math.min(contentHeight, 240)
-                clip: true
-                model: typeof sessionModel !== "undefined" ? sessionModel : null
-
-                delegate: Rectangle {
-                    id: sessionRowItem
-                    required property int index
-                    required property string name
-                    readonly property string rowSessionName: name !== "" ? name : "Session"
-
-                    width: sessionList.width
-                    height: 36
-                    radius: 9
-                    color: sessionItemMouse.pressed
-                        ? root.cPress
-                        : (sessionItemMouse.containsMouse ? root.cHover : "transparent")
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        spacing: 8
-
-                        Rectangle {
-                            Layout.preferredWidth: 6
-                            Layout.preferredHeight: 6
-                            radius: 3
-                            color: sessionRowItem.index === root.sessionIndex ? root.cAccent : "transparent"
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: sessionRowItem.rowSessionName
-                            color: sessionRowItem.index === root.sessionIndex ? root.cFg : root.cFg2
-                            font.family: root.systemFont
-                            font.pixelSize: root.baseFontSize + 1
-                            font.weight: sessionRowItem.index === root.sessionIndex ? Font.DemiBold : Font.Normal
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    MouseArea {
-                        id: sessionItemMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.sessionIndex = sessionRowItem.index;
-                            root.sessionMenuOpen = false;
-                            passwordInput.forceActiveFocus();
-                        }
-                    }
+                selected: index === root.sessionIndex
+                label: name !== "" ? name : "Session"
+                onPicked: {
+                    root.sessionIndex = index;
+                    root.sessionMenuOpen = false;
+                    passwordInput.forceActiveFocus();
                 }
             }
         }
@@ -660,15 +617,8 @@ Item {
             border.color: root.cBorder
             antialiasing: true
 
-            RectangularShadow {
-                anchors.fill: parent
-                radius: parent.radius
-                blur: 14
-                spread: 0
-                offset: Qt.vector2d(0, 4)
-                color: root.cShadow
-                cached: true
-                z: -1
+            CardShadow {
+                boxRadius: sessionPill.radius
             }
 
             RowLayout {
@@ -708,8 +658,19 @@ Item {
 
         Rectangle {
             id: powerPill
-            readonly property bool anyAction: (typeof sddm !== "undefined") && (sddm.canSuspend || sddm.canReboot || sddm.canPowerOff)
-            visible: anyAction
+            readonly property var powerActions: {
+                if (typeof sddm === "undefined")
+                    return [];
+                const items = [];
+                if (sddm.canSuspend)
+                    items.push({ label: "Suspend", trigger: () => sddm.suspend() });
+                if (sddm.canReboot)
+                    items.push({ label: "Restart", trigger: () => sddm.reboot() });
+                if (sddm.canPowerOff)
+                    items.push({ label: "Shut down", trigger: () => sddm.powerOff() });
+                return items;
+            }
+            visible: powerActions.length > 0
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: 24
@@ -721,15 +682,8 @@ Item {
             border.color: root.cBorder
             antialiasing: true
 
-            RectangularShadow {
-                anchors.fill: parent
-                radius: parent.radius
-                blur: 14
-                spread: 0
-                offset: Qt.vector2d(0, 4)
-                color: root.cShadow
-                cached: true
-                z: -1
+            CardShadow {
+                boxRadius: powerPill.radius
             }
 
             RowLayout {
@@ -737,95 +691,46 @@ Item {
                 anchors.centerIn: parent
                 spacing: 4
 
-                Rectangle {
-                    visible: typeof sddm !== "undefined" && sddm.canSuspend
-                    implicitWidth: suspendLabel.implicitWidth + 16
-                    implicitHeight: 26
-                    radius: 8
-                    color: suspendMouse.pressed ? root.cPress : (suspendMouse.containsMouse ? root.cHover : "transparent")
+                Repeater {
+                    model: powerPill.powerActions
 
-                    Text {
-                        id: suspendLabel
-                        anchors.centerIn: parent
-                        text: "Suspend"
-                        color: root.cFg2
-                        font.family: root.systemFont
-                        font.pixelSize: root.baseFontSize
-                        font.weight: Font.Medium
-                    }
+                    RowLayout {
+                        id: actionRow
+                        required property int index
+                        required property var modelData
+                        spacing: 4
 
-                    MouseArea {
-                        id: suspendMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: sddm.suspend()
-                    }
-                }
+                        Rectangle {
+                            visible: actionRow.index > 0
+                            Layout.preferredWidth: 1
+                            Layout.preferredHeight: 14
+                            color: root.cBg2
+                        }
 
-                Rectangle {
-                    visible: typeof sddm !== "undefined" && sddm.canSuspend && (sddm.canReboot || sddm.canPowerOff)
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 14
-                    color: root.cBg2
-                }
+                        Rectangle {
+                            implicitWidth: actionLabel.implicitWidth + 16
+                            implicitHeight: 26
+                            radius: 8
+                            color: actionMouse.pressed ? root.cPress : (actionMouse.containsMouse ? root.cHover : "transparent")
 
-                Rectangle {
-                    visible: typeof sddm !== "undefined" && sddm.canReboot
-                    implicitWidth: rebootLabel.implicitWidth + 16
-                    implicitHeight: 26
-                    radius: 8
-                    color: rebootMouse.pressed ? root.cPress : (rebootMouse.containsMouse ? root.cHover : "transparent")
+                            Text {
+                                id: actionLabel
+                                anchors.centerIn: parent
+                                text: actionRow.modelData.label
+                                color: root.cFg2
+                                font.family: root.systemFont
+                                font.pixelSize: root.baseFontSize
+                                font.weight: Font.Medium
+                            }
 
-                    Text {
-                        id: rebootLabel
-                        anchors.centerIn: parent
-                        text: "Restart"
-                        color: root.cFg2
-                        font.family: root.systemFont
-                        font.pixelSize: root.baseFontSize
-                        font.weight: Font.Medium
-                    }
-
-                    MouseArea {
-                        id: rebootMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: sddm.reboot()
-                    }
-                }
-
-                Rectangle {
-                    visible: typeof sddm !== "undefined" && sddm.canReboot && sddm.canPowerOff
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 14
-                    color: root.cBg2
-                }
-
-                Rectangle {
-                    visible: typeof sddm !== "undefined" && sddm.canPowerOff
-                    implicitWidth: powerOffLabel.implicitWidth + 16
-                    implicitHeight: 26
-                    radius: 8
-                    color: powerOffMouse.pressed ? root.cPress : (powerOffMouse.containsMouse ? root.cHover : "transparent")
-
-                    Text {
-                        id: powerOffLabel
-                        anchors.centerIn: parent
-                        text: "Shut down"
-                        color: root.cFg2
-                        font.family: root.systemFont
-                        font.pixelSize: root.baseFontSize
-                        font.weight: Font.Medium
-                    }
-
-                    MouseArea {
-                        id: powerOffMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: sddm.powerOff()
+                            MouseArea {
+                                id: actionMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: actionRow.modelData.trigger()
+                            }
+                        }
                     }
                 }
             }

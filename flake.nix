@@ -56,39 +56,56 @@
   outputs =
     inputs:
     let
-      lib = import ./lib inputs.nixpkgs.lib;
+      lib = inputs.nixpkgs.lib;
 
       inherit (lib.attrsets) mapAttrs;
 
       system = "x86_64-linux";
 
       hosts = {
-        desktop = {
-          inherit system;
-          isPhysical = true;
-          nativeOptimizations = true;
-          module = ./hosts/desktop/system.nix;
-          hyprland = {
-            autostartHost = null;
-            inputDevices = "hosts/desktop/input-devices.lua";
-            monitors = "hosts/desktop/monitors.lua";
-            env = "hosts/desktop/env.lua";
-          };
-        };
-
-        laptop = {
-          inherit system;
-          isPhysical = true;
-          nativeOptimizations = true;
-          module = ./hosts/laptop/system.nix;
-          hyprland = {
-            autostartHost = "hosts/laptop/autostart.lua";
-            inputDevices = "hosts/laptop/input-devices.lua";
-            monitors = "hosts/laptop/monitors.lua";
-            env = "hosts/laptop/env.lua";
-          };
-        };
+        desktop.nativeOptimizations = true;
+        laptop.nativeOptimizations = true;
       };
+
+      nixosHost =
+        name: cfg:
+        let
+          host = cfg // { inherit name system; };
+        in
+        lib.nixosSystem {
+          inherit system;
+
+          specialArgs = { inherit host inputs; };
+
+          modules = [
+            ./system/configuration.nix
+            ./hosts/${name}/system.nix
+            inputs.home-manager.nixosModules.home-manager
+
+            {
+              # Order matters: native-optimized reads desktopctl from local-packages.
+              nixpkgs.overlays = [
+                inputs.self.overlays.default
+                (final: _prev: {
+                  ableton-wine = inputs.ableton-linux.packages.${final.stdenv.hostPlatform.system}.default;
+                  autolith = inputs.autolith.packages.${final.stdenv.hostPlatform.system}.default;
+                })
+                (import ./overlays/hyprland.nix { inherit inputs; })
+                (import ./overlays/native-optimized.nix { inherit lib host; })
+              ];
+
+              home-manager.useGlobalPkgs = true;
+              home-manager.useUserPackages = true;
+              home-manager.backupFileExtension = "bak";
+              home-manager.sharedModules = [ inputs.spicetify-nix.homeManagerModules.spicetify ];
+              home-manager.users.kevin = import ./home;
+              home-manager.extraSpecialArgs = {
+                dotfilesPath = inputs.self;
+                inherit host;
+              };
+            }
+          ];
+        };
     in
     {
       # Host-independent packages only.
@@ -97,15 +114,7 @@
         import ./overlays/local-packages.nix { inherit inputs; } final prev
         // import ./overlays/claude-code.nix { inherit (inputs) nixpkgs-claude; } final prev;
 
-      nixosConfigurations =
-        hosts
-        |> mapAttrs (
-          name: host:
-          lib.systems.nixosHost {
-            inherit inputs;
-            flake = inputs.self;
-          } (host // { inherit name; })
-        );
+      nixosConfigurations = hosts |> mapAttrs nixosHost;
 
       packages.${system} =
         let

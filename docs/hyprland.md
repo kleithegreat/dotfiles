@@ -14,9 +14,8 @@
   `cursor-theme.lua` (and hyprlang `colors.conf` for hyprlock); `desktopctl
   hypr` writes `input-runtime.lua` and `displays-runtime.lua`; Home Manager
   picks `monitors.lua`, `env-host.lua`, `input-devices.lua` and
-  `autostart-host.lua` from `hosts/<host>/` via `host.hyprland.*`, with
-  fallbacks that boot on any host. Host files carry only GPU env and
-  host-only settings.
+  `autostart-host.lua` from `hosts/<host>/`, with fallbacks that boot on any
+  host. Host files carry only GPU env and host-only settings.
 - Ownership: theming and desktopctl never edit base config; Quickshell reaches
   Hyprland only through `hyprctl`/IPC; the daemon owns `hyprsunset`
   ([[sun-schedule]]); the wallpaper target owns `awww img`, autostart owns

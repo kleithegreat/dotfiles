@@ -23,9 +23,7 @@ in
     ./gtk.nix
     ./neovim.nix
     ./packages.nix
-    ./qt.nix
     ./xdg.nix
-    ./zed.nix
   ];
 
   xdg = {
@@ -36,9 +34,6 @@ in
       createDirectories = true;
     };
   };
-
-  programs.git.settings.credential.helper =
-    lib.getExe' pkgs.gitFull "git-credential-libsecret";
 
   home.file = heliumExtensionFiles // {
     # Claude Code registers this host only for browsers it knows, which excludes Helium.

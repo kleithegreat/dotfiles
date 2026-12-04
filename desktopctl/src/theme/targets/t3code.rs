@@ -3,7 +3,7 @@ use crate::theme::{
     color::{blend, readable_on},
     schema::{ColorScheme, ThemeState},
 };
-use serde_json::{Map, Value};
+use serde_json::{Value, json};
 
 /// The filename is T3 Code's theme id; it only shows once that id is selected.
 pub const TARGET: Target = Target::standalone(
@@ -20,73 +20,63 @@ pub fn generate(colors: &ColorScheme, _state: &ThemeState) -> crate::Result<Stri
     let status_mix = if colors.is_dark() { 0.16 } else { 0.08 };
     let error_surface = blend(&colors.bg, &colors.red, status_mix);
     let warning_surface = blend(&colors.bg, &colors.yellow, status_mix);
-    let overrides = [
-        ("text", colors.fg.clone()),
-        ("textMuted", colors.fg3.clone()),
-        ("secondaryLabel", colors.fg3.clone()),
-        ("iconMuted", colors.fg4.clone()),
-        ("placeholder", colors.fg4.clone()),
-        ("toolbarForeground", colors.fg.clone()),
-        ("toolbarControl", colors.bg1.clone()),
-        ("toolbarControlForeground", colors.fg.clone()),
-        ("toolbarControlHover", colors.bg2.clone()),
-        ("toolbarBorder", colors.bg2.clone()),
-        ("surface", colors.bg.clone()),
-        ("surfaceRaised", colors.bg1.clone()),
-        ("surfaceOverlay", colors.bg2.clone()),
-        ("border", colors.bg3.clone()),
-        ("input", colors.bg3.clone()),
-        ("muted", colors.bg1.clone()),
-        ("mutedForeground", colors.fg3.clone()),
-        ("secondary", colors.bg2.clone()),
-        ("secondaryForeground", colors.fg.clone()),
-        (
-            "accentForeground",
-            readable_on(&colors.accent, &[&colors.bg, &colors.fg]),
-        ),
-        ("error", colors.red.clone()),
-        ("errorSurface", error_surface.clone()),
-        (
-            "errorForeground",
-            readable_on(&error_surface, &[&colors.red, &colors.fg]),
-        ),
-        ("warning", colors.yellow.clone()),
-        ("warningSurface", warning_surface.clone()),
-        (
-            "warningForeground",
-            readable_on(&warning_surface, &[&colors.yellow, &colors.fg]),
-        ),
-        ("codeBackground", colors.bg1.clone()),
-        ("codeForeground", colors.fg.clone()),
-        ("sidebar", colors.bg_dim.clone()),
-        ("sidebarForeground", colors.fg.clone()),
-        ("sidebarMutedForeground", colors.fg3.clone()),
-        ("sidebarControlSurface", colors.bg1.clone()),
-        ("sidebarRowHover", colors.bg1.clone()),
-        ("sidebarRowActive", colors.bg2.clone()),
-        ("sidebarRowSelected", colors.bg2.clone()),
-        ("sidebarBorder", colors.bg2.clone()),
-        ("terminalBackground", colors.bg.clone()),
-        ("terminalForeground", colors.fg.clone()),
-        ("terminalCursor", colors.fg.clone()),
-        ("terminalSelection", colors.bg3.clone()),
-        ("terminalScrollbar", colors.bg2.clone()),
-        ("terminalScrollbarHover", colors.bg3.clone()),
+    let accent_fg = readable_on(&colors.accent, &[&colors.bg, &colors.fg]);
+    let error_fg = readable_on(&error_surface, &[&colors.red, &colors.fg]);
+    let warning_fg = readable_on(&warning_surface, &[&colors.yellow, &colors.fg]);
+    let colors_map: serde_json::Map<String, Value> = [
+        ("text", colors.fg.as_str()),
+        ("textMuted", &colors.fg3),
+        ("secondaryLabel", &colors.fg3),
+        ("iconMuted", &colors.fg4),
+        ("placeholder", &colors.fg4),
+        ("toolbarForeground", &colors.fg),
+        ("toolbarControl", &colors.bg1),
+        ("toolbarControlForeground", &colors.fg),
+        ("toolbarControlHover", &colors.bg2),
+        ("toolbarBorder", &colors.bg2),
+        ("surface", &colors.bg),
+        ("surfaceRaised", &colors.bg1),
+        ("surfaceOverlay", &colors.bg2),
+        ("border", &colors.bg3),
+        ("input", &colors.bg3),
+        ("muted", &colors.bg1),
+        ("mutedForeground", &colors.fg3),
+        ("secondary", &colors.bg2),
+        ("secondaryForeground", &colors.fg),
+        ("accentForeground", &accent_fg),
+        ("error", &colors.red),
+        ("errorSurface", &error_surface),
+        ("errorForeground", &error_fg),
+        ("warning", &colors.yellow),
+        ("warningSurface", &warning_surface),
+        ("warningForeground", &warning_fg),
+        ("codeBackground", &colors.bg1),
+        ("codeForeground", &colors.fg),
+        ("sidebar", &colors.bg_dim),
+        ("sidebarForeground", &colors.fg),
+        ("sidebarMutedForeground", &colors.fg3),
+        ("sidebarControlSurface", &colors.bg1),
+        ("sidebarRowHover", &colors.bg1),
+        ("sidebarRowActive", &colors.bg2),
+        ("sidebarRowSelected", &colors.bg2),
+        ("sidebarBorder", &colors.bg2),
+        ("terminalBackground", &colors.bg),
+        ("terminalForeground", &colors.fg),
+        ("terminalCursor", &colors.fg),
+        ("terminalSelection", &colors.bg3),
+        ("terminalScrollbar", &colors.bg2),
+        ("terminalScrollbarHover", &colors.bg3),
     ]
     .into_iter()
-    .map(|(key, value)| (key.to_owned(), Value::String(value)))
-    .collect::<Map<_, _>>();
-
-    let appearance = colors.appearance.as_str();
-    let mut root = Map::new();
-    root.insert("name".to_owned(), Value::String("desktopctl".to_owned()));
-    root.insert(
-        "appearance".to_owned(),
-        Value::String(appearance.to_owned()),
-    );
-    root.insert("canvas".to_owned(), Value::String(colors.bg.clone()));
-    root.insert("accent".to_owned(), Value::String(colors.accent.clone()));
-    root.insert("colors".to_owned(), Value::Object(overrides));
+    .map(|(k, v)| (k.to_owned(), json!(v)))
+    .collect();
+    let root = json!({
+        "name": "desktopctl",
+        "appearance": colors.appearance.as_str(),
+        "canvas": colors.bg,
+        "accent": colors.accent,
+        "colors": colors_map,
+    });
 
     Ok(format!("{}\n", serde_json::to_string_pretty(&root)?))
 }

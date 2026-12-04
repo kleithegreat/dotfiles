@@ -17,8 +17,7 @@ QtObject {
     property string primary: ""
 
     function refresh() {
-        if (!enumerate.running)
-            enumerate.running = true;
+        enumerate.trigger();
     }
 
     // Must agree with `selector_for` in desktopctl's displays.rs.
@@ -132,17 +131,10 @@ QtObject {
         }
     }
 
-    readonly property Process _topology: Process {
+    readonly property JsonCommand _topology: JsonCommand {
         id: topology
         command: ["desktopctl", "hypr", "monitors", "status", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root._ingest(JSON.parse(this.text));
-                } catch (e) {
-                }
-            }
-        }
+        onParsed: data => root._ingest(data)
     }
 
     readonly property WriteQueue _writes: WriteQueue {
@@ -155,18 +147,11 @@ QtObject {
         property bool running: false
     }
 
-    readonly property Process _enumerate: Process {
+    readonly property JsonCommand _enumerate: JsonCommand {
         id: enumerate
         // `all`, or disabled outputs vanish from the settings pane.
         command: ["hyprctl", "monitors", "all", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.monitors = JSON.parse(this.text);
-                } catch (e) {
-                }
-            }
-        }
+        onParsed: data => root.monitors = data
     }
 
     readonly property Connections _events: Connections {

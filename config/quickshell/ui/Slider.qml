@@ -14,8 +14,6 @@ Item {
     // Inside a Scroll, or Flickable steals the grab ([[quickshell]]).
     property bool claimsDrag: true
 
-    readonly property alias pressed: pointer.pressed
-
     signal moved(real value)
     signal committed(real value)
 

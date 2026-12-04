@@ -5,16 +5,14 @@
 
 use crate::{
     daemon::{
+        lock_mutex,
         monitors::{SharedPanelHz, refresh_panel_hz},
         server::Events,
     },
     displays, hypr,
 };
 use serde_json::Value;
-use std::{
-    io,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 pub struct HyprController {
@@ -39,7 +37,7 @@ impl HyprController {
 
     pub fn input_set(&self, key: &str, value: &str) -> crate::Result<Value> {
         let state = {
-            let _guard = self.lock_serialized()?;
+            let _guard = lock_mutex(&self.lock, "hypr controller")?;
             let setting = hypr::InputSetting::parse(key)?;
             hypr::set_input_value(setting, value)?
         };
@@ -55,7 +53,7 @@ impl HyprController {
 
     pub fn monitors_primary(&self, selector: &str) -> crate::Result<Value> {
         let status = {
-            let _guard = self.lock_serialized()?;
+            let _guard = lock_mutex(&self.lock, "hypr controller")?;
             displays::set_primary(selector)?
         };
         self.publish_monitors(status)
@@ -63,7 +61,7 @@ impl HyprController {
 
     pub fn monitors_layout(&self, outputs: &Value) -> crate::Result<Value> {
         let status = {
-            let _guard = self.lock_serialized()?;
+            let _guard = lock_mutex(&self.lock, "hypr controller")?;
             let status = displays::save_layout(serde_json::from_value(outputs.clone())?)?;
             refresh_panel_hz(&self.panel_hz);
             status
@@ -75,7 +73,7 @@ impl HyprController {
     /// effective primary without anyone having asked for a change.
     pub fn monitors_reconcile(&self) -> crate::Result<Value> {
         let status = {
-            let _guard = self.lock_serialized()?;
+            let _guard = lock_mutex(&self.lock, "hypr controller")?;
             let status = displays::reconcile()?;
             refresh_panel_hz(&self.panel_hz);
             status
@@ -87,11 +85,5 @@ impl HyprController {
         let status = serde_json::to_value(status)?;
         self.events.publish("hypr_monitors.changed", status.clone());
         Ok(status)
-    }
-
-    fn lock_serialized(&self) -> crate::Result<std::sync::MutexGuard<'_, ()>> {
-        self.lock
-            .lock()
-            .map_err(|_| io::Error::other("hypr controller lock poisoned").into())
     }
 }

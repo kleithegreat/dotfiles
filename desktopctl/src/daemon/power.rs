@@ -2,7 +2,7 @@ mod history;
 mod processes;
 
 use crate::daemon::{
-    SubsystemHealth, focus::DesktopResolver, monitors::SharedPanelHz, server::Events,
+    SnapshotSlot, SubsystemHealth, focus::DesktopResolver, monitors::SharedPanelHz, server::Events,
 };
 use rusqlite::{Connection, params};
 use std::{
@@ -126,16 +126,6 @@ impl Sources {
     }
 }
 
-/// The latest 24-hour summary, for subscription snapshots; empty without a battery.
-#[derive(Clone, Default)]
-pub struct PowerHistory(Arc<Mutex<Option<serde_json::Value>>>);
-
-impl PowerHistory {
-    pub fn latest(&self) -> Option<serde_json::Value> {
-        self.0.lock().ok()?.clone()
-    }
-}
-
 /// Records one row per interval spent wholly on battery and awake, attributed
 /// to the same class the focus tracker credits, and publishes the 24-hour
 /// summary each minute.
@@ -143,7 +133,7 @@ pub struct PowerContext {
     pub attributed_class: Arc<Mutex<String>>,
     pub resolver: Arc<DesktopResolver>,
     pub panel_hz: SharedPanelHz,
-    pub history: PowerHistory,
+    pub history: SnapshotSlot,
     pub events: Events,
     pub system_bus: Option<zbus::Connection>,
 }
@@ -163,7 +153,7 @@ pub async fn run(
         system_bus,
     } = ctx;
     let profiles = match &system_bus {
-        Some(bus) => match power_profiles(bus).await {
+        Some(bus) => match PowerProfilesProxy::new(bus).await {
             Ok(proxy) => Some(proxy),
             Err(error) => {
                 tracing::warn!(error = %error, "power samples will carry no profile");
@@ -199,7 +189,6 @@ pub async fn run(
         tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
-                    health.set_stopped("power sampler");
                     return Ok(());
                 }
             }
@@ -216,9 +205,7 @@ pub async fn run(
                     .and_then(|summary| Ok(serde_json::to_value(summary)?))
                 {
                     Ok(summary) => {
-                        if let Ok(mut latest) = history.0.lock() {
-                            *latest = Some(summary.clone());
-                        }
+                        history.store(summary.clone());
                         events.publish("power.changed", summary);
                         health.set_running("power sampler");
                     }
@@ -269,12 +256,6 @@ pub async fn run(
             Ok(())
         })?;
     }
-}
-
-async fn power_profiles(
-    connection: &zbus::Connection,
-) -> zbus::Result<PowerProfilesProxy<'static>> {
-    PowerProfilesProxy::new(connection).await
 }
 
 fn init_db() -> crate::Result<Connection> {

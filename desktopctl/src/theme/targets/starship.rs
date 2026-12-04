@@ -23,6 +23,7 @@ const MIN_PLATE_SEPARATION: f64 = 0.09;
 
 /// Minimum Oklab separation between non-adjacent coloured plates so low-chroma
 /// palettes do not repeat a hue across the bar.
+#[cfg(test)]
 const MIN_DISTINCT_PLATE: f64 = 0.05;
 
 /// Neutral plates mix `bg` toward `fg` instead of reusing `bg1`/`bg3`, which are too close to `bg`.

@@ -89,19 +89,11 @@ pub fn link_local(mac: &str) -> Option<Ipv6Addr> {
     ))
 }
 
-/// Where received files go: the XDG download directory.
-pub fn downloads() -> Result<PathBuf> {
-    match std::env::var_os("XDG_DOWNLOAD_DIR") {
-        Some(dir) if !dir.is_empty() => Ok(dir.into()),
-        _ => Ok(crate::paths::home_dir()?.join("Downloads")),
-    }
-}
-
 pub fn run(command: crate::AirDropCommand) -> Result<()> {
     use crate::AirDropCommand::*;
     let request = match command {
         Status(args) => {
-            let status: self::Status = ipc::send(RpcRequest::AirDropStatus, ipc::DEFAULT_TIMEOUT)?;
+            let status: self::Status = ipc::send(&RpcRequest::AirDropStatus, ipc::DEFAULT_TIMEOUT)?;
             if args.json {
                 println!("{}", serde_json::to_string(&status)?);
             } else {
@@ -126,7 +118,7 @@ pub fn run(command: crate::AirDropCommand) -> Result<()> {
         Send { receiver } => RpcRequest::AirDropSend { receiver },
         Cancel => RpcRequest::AirDropCancel,
     };
-    ipc::mutate::<serde_json::Value>(request, ipc::DEFAULT_TIMEOUT, Duration::ZERO).map(drop)
+    ipc::call(&request)
 }
 
 fn print_human_status(status: &Status) {
@@ -202,15 +194,11 @@ fn native_host() -> Result<()> {
     let mut body = vec![0u8; byte_len];
     stdin.read_exact(&mut body)?;
     let message: Message = serde_json::from_slice(&body)?;
-    let outcome = ipc::mutate::<serde_json::Value>(
-        RpcRequest::AirDropShare {
-            paths: Vec::new(),
-            urls: Vec::from_iter(message.url),
-            text: message.text,
-        },
-        ipc::DEFAULT_TIMEOUT,
-        Duration::ZERO,
-    );
+    let outcome = ipc::call(&RpcRequest::AirDropShare {
+        paths: Vec::new(),
+        urls: Vec::from_iter(message.url),
+        text: message.text,
+    });
     let reply = serde_json::to_vec(&match &outcome {
         Ok(_) => serde_json::json!({ "ok": true }),
         Err(error) => serde_json::json!({ "error": error.to_string() }),
@@ -219,7 +207,7 @@ fn native_host() -> Result<()> {
     stdout.write_all(&u32::try_from(reply.len())?.to_ne_bytes())?;
     stdout.write_all(&reply)?;
     stdout.flush()?;
-    outcome.map(drop)
+    outcome
 }
 
 #[cfg(test)]

@@ -262,7 +262,7 @@ pub fn run(command: crate::AirPodsCommand) -> Result<()> {
     let request = match command {
         crate::AirPodsCommand::Status(args) => {
             let status: serde_json::Value =
-                ipc::send(RpcRequest::AirPodsStatus, ipc::DEFAULT_TIMEOUT)?;
+                ipc::send(&RpcRequest::AirPodsStatus, ipc::DEFAULT_TIMEOUT)?;
             if args.json {
                 println!("{status}");
             } else {
@@ -274,8 +274,7 @@ pub fn run(command: crate::AirPodsCommand) -> Result<()> {
         crate::AirPodsCommand::Awareness { enabled } => RpcRequest::AirPodsAwareness { enabled },
         crate::AirPodsCommand::Reach { reach } => RpcRequest::AirPodsReach { reach },
     };
-    ipc::mutate::<serde_json::Value>(request, ipc::DEFAULT_TIMEOUT, std::time::Duration::ZERO)
-        .map(drop)
+    ipc::call(&request)
 }
 
 fn print_human_status(value: &serde_json::Value) {

@@ -9,16 +9,7 @@ import qs.services as Sys
 Card {
     id: root
 
-    readonly property string live: Sys.AirPods.card
-    // Kept through the exit so the card does not go blank while it leaves.
-    property string step: ""
-
-    onLiveChanged: {
-        if (live !== "")
-            step = live;
-    }
-
-    shown: live !== ""
+    live: Sys.AirPods.card
     WlrLayershell.namespace: "quickshell:proximity"
 
     RowLayout {

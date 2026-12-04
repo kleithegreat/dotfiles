@@ -169,33 +169,10 @@ first switch to a scheme whose extension it lacks shows its default theme
 until Zed restarts.
 The terminal needs the `... Nerd Font Mono` family first or glyphs are boxes.
 
-### Cozette, TX-02, and Comic Code need normalization and hinting before/after Nerd Font patching
-`pkgs.cozette`'s `Cozette` family ships only 13 px and 26 px bitmap strikes
-and appears in `Qt.fontFamilies()` with foundry suffixes (`Cozette [PfEd]`),
-while `CozetteVector` ships zero line padding (`1.000 * UPM`), `CozetteVectorBold`
-as a separate family 17% wider than Regular (`1102` vs `945` units), and no
-Nerd Font icons. `pkgs/cozette-nerd-font` unifies both weights under
-`CozetteVector`, widens every cell to `1102`, sets `15 px` (`1733 / -630`, an
-integer multiple of its 13 px grid) line metrics without changing `f.em`
-(`f.ascent`/`f.descent` in FontForge rescale `em`), and patches with
-`nerd-font-patcher` — which also replaces the shorter `1.0em` Powerline glyphs.
-Because `nerd-font-patcher` leaves a single hinted `.notdef` + `cvt` and
-`gasp = 2` on `CozetteVector` (flipping `fonthashint` on while ASCII stays
-unhinted), `pkgs/cozette-nerd-font` strips glyph bytecode/tables and sets
-`gasp = 15`, and `system/configuration.nix` pins `CozetteVector Nerd Font` to
-`rgba=none` so 1 px pixel stems stay monochrome-sharp without RGB fringes.
-
-Raw `TX-02` faces share `fullname = "TX-02"` (collapsing all four weights into
-`Regular`), ship `head.flags = 0x0000` (bit 1 cleared despite `hmtx.lsb == xmin`,
-causing FontForge/`nerd-font-patcher` to double every glyph's `lsb`), and carry
-zero CFF hints with unsorted `BlueValues`; `pkgs/tx-02` fixes `head.flags`,
-metadata, and `BlueValues` in `fontTools` and runs `psautohint` before patching.
-Raw `Comic Code Ligatures` ships `OS/2.typo = (800, -200, 200)` (`1.20 * UPM`)
-alongside `hhea`/`win = (1136, -331)` (`1.467 * UPM`), which `nerd-font-patcher`
-otherwise copies across all three tables; `pkgs/comic-code` converts to TrueType,
-sets all three vertical metric tables to `900 / -300`, and runs `ttfautohint`
-before patching so FreeType hints it like the other TTF monospace fonts rather
-than softening rounded strokes with Adobe CFF stem darkening.
+### Patched monospace fonts carry upstream table defects that look like rendering bugs
+- `pkgs.cozette`: `Cozette` ships bitmap strikes with foundry suffixes (`Cozette [PfEd]`) in `Qt.fontFamilies()`, while `CozetteVector` separates Bold (`1102` vs `945` units wide) and `nerd-font-patcher` leaves `.notdef` bytecode + `gasp = 2` (flipping `fonthashint` on while ASCII stays unhinted). `pkgs/cozette-nerd-font` normalizes metrics in FontForge without setting `f.ascent`/`f.descent` (which rescale `f.em`), strips hint tables/programs, sets `gasp = 15`, and relies on `rgba=none` in `system/configuration.nix` to prevent RGB fringes on 1 px stems.
+- Raw `TX-02` faces share `fullname = "TX-02"` (collapsing all weights into `Regular`), clear `head.flags` bit 1 (causing FontForge to double `lsb`), and leave `BlueValues` unsorted with zero CFF hints (`pkgs/tx-02`).
+- Raw `Comic Code Ligatures` mixes `OS/2.typo` (`1.20 * UPM`) with taller `hhea`/`win` metrics (`1.467 * UPM`), which `nerd-font-patcher` copies across all tables, and softens under CFF stem darkening (`pkgs/comic-code`).
 
 ### Vicinae needs both appearance slots and a full restart
 `vicinae theme set` exits 0 but persists to the store-owned `settings.json`,
