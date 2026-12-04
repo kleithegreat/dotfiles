@@ -21,7 +21,7 @@ stdenvNoCC.mkDerivation {
     export HOME="$TMPDIR"
     mkdir --parents prep patched
 
-    # Unify Regular/Bold under one family, equalize advance width (1102), and add 1.20*UPM line spacing.
+    # Unify Regular/Bold under one family, equalize advance width (1102), and add 15 px (11/-4 px) integer-pixel line spacing.
     fontforge -lang=py -script - "${cozette}/share/fonts/truetype" prep <<'PY'
 import os, sys, fontforge
 
@@ -45,28 +45,28 @@ for filename, style, weight, os2w in [
     f.appendSFNTName("English (US)", 4, f"CozetteVector {style}")
     f.appendSFNTName("English (US)", 6, f"CozetteVector-{style}")
 
-    # Keep f.em == 2048 (do not set f.ascent/f.descent); stretch box/block glyphs vertically into 2458.
-    sy = 2458.0 / 2048.0
-    ty = -678.0 - (-473.0 * sy)
+    # Keep f.em == 2048 (do not set f.ascent/f.descent); stretch box/block glyphs vertically into 2363 (15 px).
+    sy = 2363.0 / 2048.0
+    ty = -630.0 - (-473.0 * sy)
     for g in f.glyphs():
         if g.width > 0:
             if 0x2500 <= g.unicode <= 0x259F:
                 g.transform((1.0, 0, 0, sy, 0, ty))
             g.width = 1102
 
-    f.hhea_ascent = 1780
+    f.hhea_ascent = 1733
     f.hhea_ascent_add = 0
-    f.hhea_descent = -678
+    f.hhea_descent = -630
     f.hhea_descent_add = 0
     f.hhea_linegap = 0
-    f.os2_typoascent = 1780
+    f.os2_typoascent = 1733
     f.os2_typoascent_add = 0
-    f.os2_typodescent = -678
+    f.os2_typodescent = -630
     f.os2_typodescent_add = 0
     f.os2_typolinegap = 0
-    f.os2_winascent = 1780
+    f.os2_winascent = 1733
     f.os2_winascent_add = 0
-    f.os2_windescent = 678
+    f.os2_windescent = 630
     f.os2_windescent_add = 0
     f.os2_use_typo_metrics = True
 

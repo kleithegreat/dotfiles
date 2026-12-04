@@ -100,14 +100,14 @@ fn apply_selected(
     runtime: bool,
 ) -> ApplyReport {
     let mut resolved_state;
-    let state = if state.mono_font_scale.is_none()
+    let state = if state.mono_font_metrics.is_none()
         && selected
             .iter()
             .any(|target| target.state_keys.contains(&"mono_font"))
     {
         resolved_state = state.clone();
-        resolved_state.mono_font_scale =
-            Some(crate::theme::font_metrics::mono_font_scale(&state.mono_font));
+        resolved_state.mono_font_metrics =
+            Some(crate::theme::font_metrics::mono_font_metrics(&state.mono_font));
         &resolved_state
     } else {
         state

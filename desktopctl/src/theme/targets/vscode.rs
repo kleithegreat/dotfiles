@@ -146,6 +146,7 @@ mod tests {
     use crate::{
         test_support::TempDir,
         theme::{
+            font_metrics::MonoFontMetrics,
             schema::ColorScheme,
             targets::testsupport::{dummy_colors, dummy_state, load_repo_colors},
         },
@@ -284,7 +285,7 @@ mod tests {
         ] {
             let mut state = dummy_state();
             state.mono_font = family.to_owned();
-            state.mono_font_scale = Some(0.55 / 0.518);
+            state.mono_font_metrics = Some(MonoFontMetrics::scaled(0.55 / 0.518));
             let output = generate(&dummy_colors(), &state).expect("vscode settings generate");
             let parsed: Value = serde_json::from_str(&output).expect("valid JSON");
             assert_eq!(parsed["editor.fontFamily"], family);

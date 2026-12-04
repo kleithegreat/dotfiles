@@ -39,7 +39,10 @@ pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<Strin
 #[cfg(test)]
 mod tests {
     use super::generate;
-    use crate::theme::targets::testsupport::{dummy_state, load_repo_colors};
+    use crate::theme::{
+        font_metrics::MonoFontMetrics,
+        targets::testsupport::{dummy_state, load_repo_colors},
+    };
 
     fn settings(scheme_name: &str) -> serde_json::Value {
         let text = generate(&load_repo_colors(scheme_name), &dummy_state()).expect("zed settings");
@@ -56,11 +59,11 @@ mod tests {
     }
 
     #[test]
-    fn scales_buffer_font_size_using_mono_font_scale() {
+    fn scales_buffer_font_size_using_mono_font_metrics() {
         let colors = load_repo_colors("nord");
         let mut state = dummy_state();
         state.mono_font = "TX02 Nerd Font".to_owned();
-        state.mono_font_scale = Some(0.55 / 0.518);
+        state.mono_font_metrics = Some(MonoFontMetrics::scaled(0.55 / 0.518));
 
         let rendered = generate(&colors, &state).expect("zed settings");
         let parsed: serde_json::Value = serde_json::from_str(&rendered).expect("json");

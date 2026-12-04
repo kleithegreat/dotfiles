@@ -85,7 +85,9 @@
 - Every monospace family renders at the same apparent size without moving user
   offsets: `desktopctl` scales `mono_font_size` (plus per-app offsets) by the
   active face's x-height (`OS/2.sxHeight / head.unitsPerEm`) against JetBrains
-  Mono (`0.55`).
+  Mono (`0.55`). Vectorized pixel fonts snap to integer multiples of their
+  native pixel grid (`9.75 pt` / `13 px`, `19.5 pt` / `26 px`) instead of
+  scaling continuously to fractional pixels.
 
 ## Quirks
 
@@ -173,24 +175,27 @@ and appears in `Qt.fontFamilies()` with foundry suffixes (`Cozette [PfEd]`),
 while `CozetteVector` ships zero line padding (`1.000 * UPM`), `CozetteVectorBold`
 as a separate family 17% wider than Regular (`1102` vs `945` units), and no
 Nerd Font icons. `pkgs/cozette-nerd-font` unifies both weights under
-`CozetteVector`, widens every cell to `1102`, sets `1.20 * UPM` line metrics
-without changing `f.em` (`f.ascent`/`f.descent` in FontForge rescale `em`), and
-patches with `nerd-font-patcher` — which also replaces the shorter `1.0em`
-Powerline glyphs. Because `nerd-font-patcher` leaves a single hinted `.notdef` +
-`cvt` and `gasp = 2` on `CozetteVector` (flipping `fonthashint` on while ASCII
-stays unhinted), `pkgs/cozette-nerd-font` strips glyph bytecode/tables and sets
+`CozetteVector`, widens every cell to `1102`, sets `15 px` (`1733 / -630`, an
+integer multiple of its 13 px grid) line metrics without changing `f.em`
+(`f.ascent`/`f.descent` in FontForge rescale `em`), and patches with
+`nerd-font-patcher` — which also replaces the shorter `1.0em` Powerline glyphs.
+Because `nerd-font-patcher` leaves a single hinted `.notdef` + `cvt` and
+`gasp = 2` on `CozetteVector` (flipping `fonthashint` on while ASCII stays
+unhinted), `pkgs/cozette-nerd-font` strips glyph bytecode/tables and sets
 `gasp = 15`, and `system/configuration.nix` pins `CozetteVector Nerd Font` to
-`hintfull` + `autohint` + `rgba=none` so vertical pixel stems snap without RGB
-fringes.
+`rgba=none` so 1 px pixel stems stay monochrome-sharp without RGB fringes.
 
 Raw `TX-02` faces share `fullname = "TX-02"` (collapsing all four weights into
 `Regular`), ship `head.flags = 0x0000` (bit 1 cleared despite `hmtx.lsb == xmin`,
 causing FontForge/`nerd-font-patcher` to double every glyph's `lsb`), and carry
 zero CFF hints with unsorted `BlueValues`; `pkgs/tx-02` fixes `head.flags`,
 metadata, and `BlueValues` in `fontTools` and runs `psautohint` before patching.
-`pkgs/comic-code` converts `Comic Code Ligatures` to `ttfautohint`-hinted
-TrueType before patching so FreeType hints it like the other TTF monospace fonts
-rather than softening rounded strokes with Adobe CFF stem darkening.
+Raw `Comic Code Ligatures` ships `OS/2.typo = (800, -200, 200)` (`1.20 * UPM`)
+alongside `hhea`/`win = (1136, -331)` (`1.467 * UPM`), which `nerd-font-patcher`
+otherwise copies across all three tables; `pkgs/comic-code` converts to TrueType,
+sets all three vertical metric tables to `900 / -300`, and runs `ttfautohint`
+before patching so FreeType hints it like the other TTF monospace fonts rather
+than softening rounded strokes with Adobe CFF stem darkening.
 
 ### Vicinae needs both appearance slots and a full restart
 `vicinae theme set` exits 0 but persists to the store-owned `settings.json`,
