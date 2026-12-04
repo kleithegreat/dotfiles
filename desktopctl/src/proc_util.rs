@@ -44,6 +44,20 @@ pub(crate) fn signal_processes(exact_name: &str, signal: libc::c_int) -> crate::
     Ok(signaled)
 }
 
+fn comm_matches(comm: &str, expected: &str) -> Option<bool> {
+    if comm == expected {
+        Some(false)
+    } else if expected.len() > 15 && comm.as_bytes() == &expected.as_bytes()[..15] {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+fn file_name_str(path: &Path) -> Option<&str> {
+    path.file_name().and_then(|name| name.to_str())
+}
+
 fn read_matching_process(pid: u32, proc_dir: &Path, exact_name: &str) -> Option<ProcessInfo> {
     let stat = fs::read_to_string(proc_dir.join("stat")).ok()?;
     let open = stat.find('(')?;
@@ -55,18 +69,29 @@ fn read_matching_process(pid: u32, proc_dir: &Path, exact_name: &str) -> Option<
         return None;
     }
 
-    let truncated_match = exact_name.len() > 15 && comm == &exact_name[..15];
-    if comm != exact_name && !truncated_match {
+    // Nix wrappers (`makeWrapper`/`makeCWrapper`) exec `.{name}-wrapped`, which Linux truncates to 15 bytes in `stat`.
+    let wrapped_name = format!(".{exact_name}-wrapped");
+    let (is_wrapped, truncated) = if let Some(truncated) = comm_matches(comm, exact_name) {
+        (false, truncated)
+    } else if let Some(truncated) = comm_matches(comm, &wrapped_name) {
+        (true, truncated)
+    } else {
         return None;
-    }
+    };
 
     let args = read_cmdline(proc_dir);
-    if truncated_match {
-        let exe_name = args
-            .first()
-            .and_then(|arg0| Path::new(arg0).file_name())
-            .and_then(|name| name.to_str());
-        if exe_name != Some(exact_name) {
+    if truncated {
+        let arg0_name = args.first().and_then(|arg0| file_name_str(Path::new(arg0)));
+        let exe_target = fs::read_link(proc_dir.join("exe")).ok();
+        let exe_name = exe_target.as_deref().and_then(file_name_str);
+        let matches = if is_wrapped {
+            arg0_name == Some(exact_name)
+                || arg0_name == Some(wrapped_name.as_str())
+                || exe_name == Some(wrapped_name.as_str())
+        } else {
+            arg0_name == Some(exact_name) || exe_name == Some(exact_name)
+        };
+        if !matches {
             return None;
         }
     }
@@ -83,4 +108,82 @@ fn read_cmdline(proc_dir: &Path) -> Vec<String> {
         .filter(|slice| !slice.is_empty())
         .map(|slice| String::from_utf8_lossy(slice).into_owned())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+    use std::os::unix::fs::symlink;
+
+    fn fake_proc(comm: &str, state: &str, cmdline: &[&str], exe: Option<&Path>) -> TempDir {
+        let dir = TempDir::new("desktopctl-proc-util").expect("temp dir");
+        fs::write(dir.path().join("stat"), format!("42 ({comm}) {state} 1 1 1\n"))
+            .expect("write stat");
+        let mut raw_cmd = Vec::new();
+        for arg in cmdline {
+            raw_cmd.extend_from_slice(arg.as_bytes());
+            raw_cmd.push(0);
+        }
+        fs::write(dir.path().join("cmdline"), raw_cmd).expect("write cmdline");
+        if let Some(target) = exe {
+            symlink(target, dir.path().join("exe")).expect("symlink exe");
+        }
+        dir
+    }
+
+    #[test]
+    fn matches_exact_direct_and_short_wrapped_processes() {
+        let direct = fake_proc("hyprsunset", "S", &["hyprsunset"], None);
+        let matched = read_matching_process(42, direct.path(), "hyprsunset").expect("exact match");
+        assert_eq!(matched.pid, 42);
+        assert_eq!(matched.args, vec!["hyprsunset"]);
+
+        let wrapped = fake_proc(".foo-wrapped", "S", &["foo", "--flag"], None);
+        assert!(read_matching_process(42, wrapped.path(), "foo").is_some());
+    }
+
+    #[test]
+    fn matches_truncated_direct_and_nix_wrapped_processes() {
+        let long_name = "very-long-binary-name";
+        let direct = fake_proc(
+            &long_name[..15],
+            "S",
+            &["/usr/bin/very-long-binary-name", "--serve"],
+            None,
+        );
+        assert!(read_matching_process(7, direct.path(), long_name).is_some());
+
+        let ghostty_arg0 = fake_proc(
+            ".ghostty-wrappe",
+            "S",
+            &["/etc/profiles/per-user/kevin/bin/ghostty"],
+            None,
+        );
+        assert!(read_matching_process(7, ghostty_arg0.path(), "ghostty").is_some());
+
+        let ghostty_exe = fake_proc(
+            ".ghostty-wrappe",
+            "S",
+            &["custom-argv0"],
+            Some(Path::new("/nix/store/hash-ghostty/bin/.ghostty-wrapped")),
+        );
+        assert!(read_matching_process(7, ghostty_exe.path(), "ghostty").is_some());
+    }
+
+    #[test]
+    fn rejects_truncated_collisions_and_dead_processes() {
+        let collision = fake_proc(
+            ".ghostty-wrappe",
+            "S",
+            &["/nix/store/hash-other/bin/.ghostty-wrapper-other"],
+            Some(Path::new("/nix/store/hash-other/bin/.ghostty-wrapper-other")),
+        );
+        assert!(read_matching_process(9, collision.path(), "ghostty").is_none());
+
+        for state in ["Z", "X"] {
+            let dead = fake_proc("ghostty", state, &["ghostty"], None);
+            assert!(read_matching_process(9, dead.path(), "ghostty").is_none());
+        }
+    }
 }

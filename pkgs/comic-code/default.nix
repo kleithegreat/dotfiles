@@ -31,20 +31,20 @@ for name in [
     "Comic Code Ligatures Bold Italic.otf",
 ]:
     f = fontforge.open(os.path.join(src_dir, name))
-    # Restore OS/2.typo's 1.20 * UPM line height before nerd-font-patcher unifies metrics to hhea/win.
-    f.hhea_ascent = 900
+    # 950/-250 keeps OS/2.typo's 1.20 * UPM height without FreeType rounding ceil(asc)-floor(desc) to 19 px in Alacritty at 11 pt.
+    f.hhea_ascent = 950
     f.hhea_ascent_add = 0
-    f.hhea_descent = -300
+    f.hhea_descent = -250
     f.hhea_descent_add = 0
     f.hhea_linegap = 0
-    f.os2_typoascent = 900
+    f.os2_typoascent = 950
     f.os2_typoascent_add = 0
-    f.os2_typodescent = -300
+    f.os2_typodescent = -250
     f.os2_typodescent_add = 0
     f.os2_typolinegap = 0
-    f.os2_winascent = 900
+    f.os2_winascent = 950
     f.os2_winascent_add = 0
-    f.os2_windescent = 300
+    f.os2_windescent = 250
     f.os2_windescent_add = 0
     f.os2_use_typo_metrics = True
     f.generate(os.path.join(out_dir, name.replace(".otf", ".ttf")))
