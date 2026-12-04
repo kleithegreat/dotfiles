@@ -177,7 +177,7 @@ Drawer {
             }
         }
 
-        // A sibling of the list: inside the Flickable it centres on a zero-high rect.
+        // A sibling of the list: inside the Flickable it centers on a zero-high rect.
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true

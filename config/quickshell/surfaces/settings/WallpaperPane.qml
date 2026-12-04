@@ -10,25 +10,82 @@ Ui.Scroll {
     contentHeight: body.height
 
     readonly property string current: Sys.Appearance.value("wallpaper", "")
+    readonly property var currentEntry: {
+        for (let i = 0; i < Sys.Appearance.wallpapers.length; i++) {
+            if (Sys.Appearance.wallpapers[i].path === current)
+                return Sys.Appearance.wallpapers[i];
+        }
+        return null;
+    }
+    readonly property string currentLabel: {
+        const raw = currentEntry ? currentEntry.name : current.split("/").pop();
+        if (!raw)
+            return "None selected";
+        return raw.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+    }
 
     ColumnLayout {
         id: body
         width: root.width
         spacing: Metrics.s4
 
-        Ui.Group {
-            title: "Options"
+        Ui.Card {
+            Layout.fillWidth: true
+            implicitHeight: hero.implicitHeight + Metrics.s3 * 2
 
-            Ui.ListRow {
-                Layout.fillWidth: true
-                icon: "palette"
-                title: "Tint the wallpaper to match the scheme"
-                interactive: false
+            RowLayout {
+                id: hero
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: Metrics.s3
+                spacing: Metrics.s4
 
-                Ui.Toggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: String(Sys.Appearance.value("filter_wallpaper", false)) === "true"
-                    onToggled: on => Sys.Appearance.set("filter_wallpaper", on)
+                Ui.Thumbnail {
+                    Layout.preferredWidth: 128
+                    Layout.preferredHeight: 80
+                    radius: Metrics.rControl
+                    maxSourceWidth: 320
+                    source: root.currentEntry ? "file://" + (root.currentEntry.preview_path || root.currentEntry.path) : (root.current !== "" ? "file://" + root.current : "")
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Metrics.s2
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        Ui.Label {
+                            text: "Current Wallpaper"
+                            role: "section"
+                        }
+
+                        Ui.Label {
+                            Layout.fillWidth: true
+                            text: root.currentLabel
+                            role: "headline"
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Metrics.s2
+
+                        Ui.Label {
+                            Layout.fillWidth: true
+                            text: "Tint to color scheme"
+                            role: "callout"
+                            color: Theme.textSecondary
+                        }
+
+                        Ui.Toggle {
+                            checked: String(Sys.Appearance.value("filter_wallpaper", false)) === "true"
+                            onToggled: on => Sys.Appearance.set("filter_wallpaper", on)
+                        }
+                    }
                 }
             }
         }
@@ -52,46 +109,54 @@ Ui.Scroll {
                     readonly property bool selected: root.current === option.path
 
                     Layout.fillWidth: true
-                    Layout.preferredHeight: width * 9 / 16
+                    Layout.preferredHeight: Math.round(width * 10 / 16)
                     radius: Metrics.rCard
                     showFill: false
                     pressScale: 0.98
                     onClicked: Sys.Appearance.set("wallpaper", option.path)
 
-                    Ui.Card {
+                    Ui.Thumbnail {
                         anchors.fill: parent
-                        clip: true
-                        border.color: option.selected ? Theme.accent : Theme.separator
-
-                        Image {
-                            anchors.fill: parent
-                            source: "file://" + option.thumbnail
-                            fillMode: Image.PreserveAspectCrop
-                            sourceSize.width: 480
-                            asynchronous: true
-                            cache: true
-                            smooth: true
-                        }
+                        source: "file://" + option.thumbnail
+                        radius: Metrics.rCard
+                        maxSourceWidth: 480
                     }
 
                     Rectangle {
                         anchors.fill: parent
                         radius: Metrics.rCard
                         color: option.pressed ? Theme.fillPress : option.hovered ? Theme.fillHover : "transparent"
+                        border.width: option.selected ? 2 : Metrics.hairline
+                        border.color: option.selected ? Theme.accent : Theme.separator
                         antialiasing: true
 
                         Behavior on color {
                             Ui.Tint {}
                         }
+                        Behavior on border.color {
+                            Ui.Tint {
+                                duration: Motion.quick
+                            }
+                        }
                     }
 
-                    Ui.Icon {
+                    Rectangle {
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         anchors.margins: Metrics.s2
-                        name: "circle-check-filled"
-                        color: Theme.accent
+                        width: 20
+                        height: 20
+                        radius: 10
+                        color: Theme.onAccent
                         visible: option.selected
+                        antialiasing: true
+
+                        Ui.Icon {
+                            anchors.centerIn: parent
+                            name: "circle-check-filled"
+                            size: 20
+                            color: Theme.accent
+                        }
                     }
                 }
             }

@@ -22,7 +22,7 @@ Ui.Pressable {
             root.moved(surface, root.anchorPoint());
     }
 
-    // Screen x of this item's centre. Asked for, never bound: mapping functions do not re-evaluate.
+    // Screen x of this item's center. Asked for, never bound: mapping functions do not re-evaluate.
     function anchorPoint() {
         return mapToItem(null, width / 2, 0).x;
     }

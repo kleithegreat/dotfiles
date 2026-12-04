@@ -16,7 +16,6 @@ Ui.Scroll {
 
         Ui.Group {
             title: "Delivery"
-            footnote: "Do Not Disturb keeps notifications out of the way while still recording them in the notification centre."
 
             Ui.ListRow {
                 Layout.fillWidth: true

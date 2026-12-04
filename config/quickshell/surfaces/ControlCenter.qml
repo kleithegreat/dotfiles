@@ -136,11 +136,10 @@ Drawer {
                 battery: Sys.AirPods.battery
             }
 
-            Ui.Choice {
+            Ui.Segmented {
                 Layout.fillWidth: true
-                // The modes the stems cycle through; Off lives in Settings, where the row has room.
+                fullWidth: true
                 visible: Sys.AirPods.hasNoise
-                fadeColor: Theme.base
                 options: Sys.AirPods.noiseModes.filter(mode => mode.value !== "off")
                 current: Sys.AirPods.noise
                 onPicked: mode => Sys.AirPods.setNoise(mode)

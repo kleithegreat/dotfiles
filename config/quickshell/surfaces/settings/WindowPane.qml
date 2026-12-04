@@ -9,6 +9,8 @@ Ui.Scroll {
 
     contentHeight: body.height
 
+    readonly property bool blurOn: String(Sys.Appearance.value("hypr_blur_enabled", false)) === "true"
+
     ColumnLayout {
         id: body
         width: root.width
@@ -27,6 +29,7 @@ Ui.Scroll {
                     value: Sys.Appearance.value("hypr_gaps_in", 4)
                     minimum: 0
                     maximum: 40
+                    suffix: " px"
                     onChanged: next => Sys.Appearance.set("hypr_gaps_in", next)
                 }
             }
@@ -45,6 +48,7 @@ Ui.Scroll {
                     value: Sys.Appearance.value("hypr_gaps_out", 6)
                     minimum: 0
                     maximum: 60
+                    suffix: " px"
                     onChanged: next => Sys.Appearance.set("hypr_gaps_out", next)
                 }
             }
@@ -63,6 +67,7 @@ Ui.Scroll {
                     value: Sys.Appearance.value("hypr_border_size", 0)
                     minimum: 0
                     maximum: 8
+                    suffix: " px"
                     onChanged: next => Sys.Appearance.set("hypr_border_size", next)
                 }
             }
@@ -81,6 +86,7 @@ Ui.Scroll {
                     value: Sys.Appearance.value("hypr_rounding", 8)
                     minimum: 0
                     maximum: 24
+                    suffix: " px"
                     onChanged: next => Sys.Appearance.set("hypr_rounding", next)
                 }
             }
@@ -88,7 +94,6 @@ Ui.Scroll {
 
         Ui.Group {
             title: "Blur"
-            footnote: "Blur affects the bar and the modal scrim."
 
             Ui.ListRow {
                 Layout.fillWidth: true
@@ -98,44 +103,53 @@ Ui.Scroll {
 
                 Ui.Toggle {
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: String(Sys.Appearance.value("hypr_blur_enabled", false)) === "true"
+                    checked: root.blurOn
                     onToggled: on => Sys.Appearance.set("hypr_blur_enabled", on)
                 }
             }
 
-            Ui.Divider {
-                inset: Metrics.rowInset
-            }
+            Ui.Disclosure {
+                open: root.blurOn
 
-            Ui.ListRow {
-                Layout.fillWidth: true
-                title: "Radius"
-                interactive: false
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
 
-                Ui.Stepper {
-                    anchors.verticalCenter: parent.verticalCenter
-                    value: Sys.Appearance.value("hypr_blur_size", 8)
-                    minimum: 1
-                    maximum: 20
-                    onChanged: next => Sys.Appearance.set("hypr_blur_size", next)
-                }
-            }
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                    }
 
-            Ui.Divider {
-                inset: Metrics.rowInset
-            }
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        title: "Radius"
+                        interactive: false
 
-            Ui.ListRow {
-                Layout.fillWidth: true
-                title: "Passes"
-                interactive: false
+                        Ui.Stepper {
+                            anchors.verticalCenter: parent.verticalCenter
+                            value: Sys.Appearance.value("hypr_blur_size", 8)
+                            minimum: 1
+                            maximum: 20
+                            onChanged: next => Sys.Appearance.set("hypr_blur_size", next)
+                        }
+                    }
 
-                Ui.Stepper {
-                    anchors.verticalCenter: parent.verticalCenter
-                    value: Sys.Appearance.value("hypr_blur_passes", 3)
-                    minimum: 1
-                    maximum: 5
-                    onChanged: next => Sys.Appearance.set("hypr_blur_passes", next)
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                    }
+
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        title: "Passes"
+                        interactive: false
+
+                        Ui.Stepper {
+                            anchors.verticalCenter: parent.verticalCenter
+                            value: Sys.Appearance.value("hypr_blur_passes", 3)
+                            minimum: 1
+                            maximum: 5
+                            onChanged: next => Sys.Appearance.set("hypr_blur_passes", next)
+                        }
+                    }
                 }
             }
         }
@@ -146,7 +160,7 @@ Ui.Scroll {
             Ui.ListRow {
                 Layout.fillWidth: true
                 title: "Restore windows at login"
-                subtitle: Sys.SessionRestore.automatic ? "Browser, terminals and editor reopen where they were" : "On demand, from the power menu"
+                subtitle: Sys.SessionRestore.automatic ? "Automatic" : "On demand"
                 interactive: false
 
                 Ui.Toggle {

@@ -61,9 +61,8 @@ pointer grab with it. Views over arrays rebuilt on write key the model on the
 *count* and index into the array.
 
 ### Wheel scrolling bypasses Flickable's bounds
-`Scroll` and `Choice` animate `contentY`/`contentX` from a `WheelHandler`; the
-rubber band is `Metrics.resist`, released by a timer. Both must share the curve
-and devices, or one looks broken.
+`Scroll` animates `contentY` from a `WheelHandler`; the rubber band is
+`Metrics.resist`, released by a timer.
 
 ### Draggable controls inside a `Scroll` need `claimsDrag`
 Otherwise Flickable steals the grab and sliders become click-to-set. Buttons
@@ -120,7 +119,8 @@ that block is load-bearing.
 ### `Repeater.itemAt` in a binding never re-evaluates
 It reads as null while the delegates are being created and nothing notifies
 once they exist, not even through a `count` dependency. A delegate that must
-be found tells its finder itself (`Choice`'s pill).
+be found tells its finder itself (`Segmented`'s pill, `Settings`'s sidebar
+highlight).
 
 ### Mapping functions in bindings never re-evaluate
 A binding on `mapToItem`/`mapToGlobal` captures zero; bar items expose

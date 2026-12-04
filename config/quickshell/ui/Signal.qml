@@ -1,7 +1,7 @@
 import QtQuick
 import qs
 
-// Inactive arcs dimmed, not omitted: the bare glyphs sit below the optical centre.
+// Inactive arcs dimmed, not omitted: the bare glyphs sit below the optical center.
 Item {
     id: root
 

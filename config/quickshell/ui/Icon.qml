@@ -19,7 +19,7 @@ Item {
         id: glyph
         anchors.fill: parent
         source: root.name === "" ? "" : Qt.resolvedUrl("../icons/" + root.name + ".svg")
-        // Rasterise at device pixels.
+        // Rasterize at device pixels.
         sourceSize.width: Math.round(root.size * Screen.devicePixelRatio)
         sourceSize.height: Math.round(root.size * Screen.devicePixelRatio)
         fillMode: Image.PreserveAspectFit

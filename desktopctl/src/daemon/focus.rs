@@ -106,6 +106,9 @@ pub async fn run(
 struct MonthCache {
     cached_date: Option<NaiveDate>,
     past_sums: HashMap<String, i64>,
+    week_cached_date: Option<NaiveDate>,
+    past_week_day_apps: HashMap<String, Vec<(String, i64)>>,
+    prev_week_average: i64,
 }
 
 fn record_tick(
@@ -191,36 +194,55 @@ fn build_summary(
 
     let mut week = Vec::with_capacity(7);
     let mut nonzero_week_totals = Vec::new();
+    let mut week_total: i64 = 0;
+
+    refresh_week_cache(connection, today, week_start, month_cache)?;
+    let today_raw_apps = load_raw_day_apps(connection, &today_string)?;
+    let apps = build_app_entries(&today_raw_apps, resolver, total, None);
+    let mut week_app_totals: HashMap<String, i64> = HashMap::new();
+
     for offset in 0..7 {
         let date = week_start + Duration::days(offset);
         let date_string = date.format("%Y-%m-%d").to_string();
         let day_total = *daily_sums.get(&date_string).unwrap_or(&0);
+        week_total += day_total;
+
+        let raw_apps = if date == today {
+            today_raw_apps.as_slice()
+        } else {
+            month_cache
+                .past_week_day_apps
+                .get(&date_string)
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+        };
+        for (class_name, seconds) in raw_apps {
+            *week_app_totals.entry(class_name.clone()).or_insert(0) += seconds;
+        }
+        let day_apps = build_app_entries(raw_apps, resolver, day_total, Some(12));
+
         week.push(WeekEntry {
             date: date_string,
             day: date.format("%a").to_string(),
             total: day_total,
             is_target: date == today,
+            apps: day_apps,
         });
         if day_total > 0 {
             nonzero_week_totals.push(day_total);
         }
     }
 
-    let average = if nonzero_week_totals.is_empty() {
-        0
-    } else {
-        round_half_even(
-            nonzero_week_totals.iter().sum::<i64>(),
-            nonzero_week_totals.len() as i64,
-        )
-    };
+    let average = average_nonzero(&nonzero_week_totals);
     let week_range = format!(
         "{} - {}",
         week_start.format("%b %-d"),
         week_end.format("%b %-d")
     );
 
-    let apps = load_apps(connection, resolver, &today_string, total)?;
+    let week_raw_apps: Vec<(String, i64)> = week_app_totals.into_iter().collect();
+    let week_apps = build_app_entries(&week_raw_apps, resolver, week_total, Some(15));
+
     let current = if locked {
         "Locked".to_owned()
     } else if current_class.is_empty() || EXCLUDED_CLASSES.contains(&current_class) {
@@ -235,10 +257,13 @@ fn build_summary(
         last_updated: now.timestamp(),
         total,
         average,
+        week_total,
+        prev_week_average: month_cache.prev_week_average,
         week_range,
         yesterday: yesterday_total,
         current,
         apps,
+        week_apps,
         week,
         month,
     })
@@ -277,45 +302,121 @@ fn load_daily_sums(
     Ok(sums)
 }
 
-fn load_apps(
+fn average_nonzero(totals: &[i64]) -> i64 {
+    if totals.is_empty() {
+        0
+    } else {
+        round_half_even(totals.iter().sum::<i64>(), totals.len() as i64)
+    }
+}
+
+fn refresh_week_cache(
     connection: &Connection,
-    resolver: &DesktopResolver,
-    today: &str,
-    total: i64,
-) -> crate::Result<Vec<AppEntry>> {
+    today: NaiveDate,
+    week_start: NaiveDate,
+    cache: &mut MonthCache,
+) -> crate::Result<()> {
+    if cache.week_cached_date == Some(today) {
+        return Ok(());
+    }
+
+    let prev_week_start = week_start - Duration::days(7);
+    let prev_week_end = week_start - Duration::days(1);
+    let prev_sums = load_daily_sums(connection, prev_week_start, prev_week_end)?;
+    let prev_nonzero: Vec<i64> = prev_sums.values().copied().filter(|&v| v > 0).collect();
+    cache.prev_week_average = average_nonzero(&prev_nonzero);
+
+    let mut past_week_day_apps: HashMap<String, Vec<(String, i64)>> = HashMap::new();
+    if week_start < today {
+        let mut statement = connection.prepare(
+            "SELECT date, app_class, SUM(seconds)
+             FROM daily_totals
+             WHERE date >= ? AND date < ? AND app_class NOT IN (?, ?, ?, ?)
+             GROUP BY date, app_class",
+        )?;
+        let start_str = week_start.format("%Y-%m-%d").to_string();
+        let today_str = today.format("%Y-%m-%d").to_string();
+        let rows = statement.query_map(
+            params_from_iter(
+                [start_str.as_str(), today_str.as_str(), LOCKED_CLASS]
+                    .into_iter()
+                    .chain(EXCLUDED_CLASSES),
+            ),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            },
+        )?;
+        for row in rows {
+            let (date, class_name, seconds) = row?;
+            past_week_day_apps
+                .entry(date)
+                .or_default()
+                .push((class_name, seconds));
+        }
+    }
+
+    cache.past_week_day_apps = past_week_day_apps;
+    cache.week_cached_date = Some(today);
+    Ok(())
+}
+
+fn load_raw_day_apps(connection: &Connection, day: &str) -> crate::Result<Vec<(String, i64)>> {
     let mut statement = connection.prepare(
         "SELECT app_class, SUM(seconds)
          FROM daily_totals
-         WHERE date = ? AND app_class != ?
+         WHERE date = ? AND app_class NOT IN (?, ?, ?, ?)
          GROUP BY app_class
          ORDER BY SUM(seconds) DESC",
     )?;
-    let rows = statement.query_map(params![today, LOCKED_CLASS], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-    })?;
+    let rows = statement.query_map(
+        params_from_iter([day, LOCKED_CLASS].into_iter().chain(EXCLUDED_CLASSES)),
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+    )?;
 
-    let mut apps = Vec::new();
+    let mut raw = Vec::new();
     for row in rows {
-        let (class_name, seconds) = row?;
-        if EXCLUDED_CLASSES.contains(&class_name.as_str()) {
-            continue;
-        }
+        raw.push(row?);
+    }
+    Ok(raw)
+}
 
-        let (name, icon) = resolver.resolve(&class_name);
-        apps.push(AppEntry {
-            class_name,
-            name,
-            icon,
-            seconds,
-            percent: if total > 0 {
-                Percent::Tenths(round_half_even(seconds * 1000, total))
-            } else {
-                Percent::Integer(0)
-            },
-        });
+fn build_app_entries(
+    raw: &[(String, i64)],
+    resolver: &DesktopResolver,
+    total: i64,
+    limit: Option<usize>,
+) -> Vec<AppEntry> {
+    let mut sorted = raw
+        .iter()
+        .filter(|(class_name, seconds)| *seconds > 0 && !EXCLUDED_CLASSES.contains(&class_name.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    if let Some(max) = limit {
+        sorted.truncate(max);
     }
 
-    Ok(apps)
+    sorted
+        .into_iter()
+        .map(|(class_name, seconds)| {
+            let (name, icon) = resolver.resolve(&class_name);
+            AppEntry {
+                class_name,
+                name,
+                icon,
+                seconds,
+                percent: if total > 0 {
+                    Percent::Tenths(round_half_even(seconds * 1000, total))
+                } else {
+                    Percent::Integer(0)
+                },
+            }
+        })
+        .collect()
 }
 
 fn load_month(
@@ -525,10 +626,13 @@ struct Summary {
     last_updated: i64,
     total: i64,
     average: i64,
+    week_total: i64,
+    prev_week_average: i64,
     week_range: String,
     yesterday: i64,
     current: String,
     apps: Vec<AppEntry>,
+    week_apps: Vec<AppEntry>,
     week: Vec<WeekEntry>,
     month: Vec<Option<MonthEntry>>,
 }
@@ -549,6 +653,7 @@ struct WeekEntry {
     day: String,
     total: i64,
     is_target: bool,
+    apps: Vec<AppEntry>,
 }
 
 #[derive(Clone, Serialize)]
@@ -609,6 +714,8 @@ mod tests {
             last_updated: 1_765_000_000,
             total: 3600,
             average: 1800,
+            week_total: 3600,
+            prev_week_average: 1200,
             week_range: "Jun 8 - Jun 14".to_owned(),
             yesterday: 1200,
             current: "Café".to_owned(),
@@ -642,11 +749,13 @@ mod tests {
                     percent: Percent::Integer(0),
                 },
             ],
+            week_apps: Vec::new(),
             week: vec![WeekEntry {
                 date: "2026-06-08".to_owned(),
                 day: "Mon".to_owned(),
                 total: 0,
                 is_target: false,
+                apps: Vec::new(),
             }],
             month: vec![
                 None,
@@ -708,6 +817,9 @@ mod tests {
     fn build_summary_excludes_locked_and_excluded_classes_and_computes_week_and_apps()
     -> crate::Result<()> {
         let connection = test_db();
+        // Previous week (Monday 2026-06-01 .. Sunday 2026-06-07)
+        insert_total(&connection, "2026-06-02", "kitty", 10);
+        insert_total(&connection, "2026-06-05", "kitty", 20);
         // Monday 2026-06-08 through Thursday 2026-06-11
         insert_total(&connection, "2026-06-08", "kitty", 3);
         insert_total(&connection, "2026-06-10", "kitty", 4);
@@ -741,15 +853,23 @@ mod tests {
         assert_eq!(summary.total, 4);
         assert_eq!(summary.yesterday, 4);
         assert_eq!(summary.average, 4);
+        assert_eq!(summary.week_total, 11);
+        assert_eq!(summary.prev_week_average, 15);
         assert_eq!(summary.week_range, "Jun 8 - Jun 14");
         assert_eq!(summary.week.len(), 7);
         assert!(summary.week[3].is_target);
+        assert_eq!(summary.week[0].apps.len(), 1);
+        assert_eq!(summary.week[0].apps[0].name, "Kitty");
+        assert_eq!(summary.week[0].apps[0].seconds, 3);
         assert_eq!(summary.current, "");
         assert_eq!(summary.apps.len(), 2);
         assert_eq!(summary.apps[0].name, "Kitty");
         assert!(matches!(summary.apps[0].percent, Percent::Tenths(750)));
         assert_eq!(summary.apps[1].name, "firefox");
         assert!(matches!(summary.apps[1].percent, Percent::Tenths(250)));
+        assert_eq!(summary.week_apps.len(), 2);
+        assert_eq!(summary.week_apps[0].name, "Kitty");
+        assert_eq!(summary.week_apps[0].seconds, 10);
 
         let locked_summary =
             build_summary(&connection, &resolver, "kitty", true, &now, &mut cache)?;

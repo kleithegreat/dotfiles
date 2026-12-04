@@ -12,6 +12,7 @@ Ui.Scroll {
     property bool saving: false
     property string removing: ""
     property var captured: ["scheme", "icons"]
+    property string schemeFilter: "all"
 
     ColumnLayout {
         id: body
@@ -25,7 +26,7 @@ Ui.Scroll {
                 Layout.fillWidth: true
                 icon: "night-light"
                 title: "Browser dark mode"
-                subtitle: "Sets Helium and portal polarity without changing the scheme"
+                subtitle: "Helium & web content"
                 interactive: false
 
                 Ui.Toggle {
@@ -36,111 +37,148 @@ Ui.Scroll {
             }
         }
 
-        Ui.Group {
-            title: "Presets"
-            footnote: "A preset is a partial patch, not a snapshot: it changes what it names and leaves everything else alone."
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Metrics.s1
 
-            Repeater {
-                model: Sys.Appearance.presets
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Metrics.s3
+                Layout.rightMargin: Metrics.s1
 
-                Ui.ListRow {
-                    id: preset
-
-                    required property string modelData
-
+                Ui.Label {
                     Layout.fillWidth: true
-                    icon: "palette"
-                    title: modelData
-                    onClicked: Sys.Appearance.applyPreset(preset.modelData)
+                    text: "Presets"
+                    role: "section"
+                }
 
-                    Ui.Button {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.removing === preset.modelData ? "Delete" : ""
-                        icon: root.removing === preset.modelData ? "" : "close"
-                        variant: root.removing === preset.modelData ? "destructive" : "plain"
-                        onClicked: {
-                            if (root.removing === preset.modelData) {
-                                Sys.Appearance.deletePreset(preset.modelData);
-                                root.removing = "";
-                            } else {
-                                root.removing = preset.modelData;
-                            }
-                        }
+                Ui.Button {
+                    text: root.saving ? "Cancel" : "Save Preset"
+                    icon: root.saving ? "" : "palette"
+                    variant: root.saving ? "plain" : "tinted"
+                    onClicked: {
+                        root.saving = !root.saving;
+                        root.removing = "";
                     }
                 }
             }
 
-            Ui.Divider {
-                inset: Metrics.rowInset
-            }
-
-            Ui.ListRow {
+            Ui.Card {
                 Layout.fillWidth: true
-                icon: "circle-check"
-                title: root.saving ? "What should it capture?" : "Save current appearance"
-                onClicked: {
-                    root.saving = !root.saving;
-                    root.removing = "";
-                }
-            }
+                implicitHeight: presetsCol.implicitHeight + Metrics.s1 * 2
+                visible: Sys.Appearance.presets.length > 0 || root.saving
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: Metrics.rowInset
-                Layout.rightMargin: Metrics.rowInset
-                Layout.bottomMargin: Metrics.s2
-                spacing: Metrics.s2
-                visible: root.saving
+                ColumnLayout {
+                    id: presetsCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Metrics.s1
+                    spacing: 0
 
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: Metrics.s1
+                    Ui.Disclosure {
+                        open: root.saving
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.margins: Metrics.s2
+                            spacing: Metrics.s2
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Metrics.s1
+
+                                Repeater {
+                                    model: Sys.Appearance.aspects
+
+                                    Ui.Pressable {
+                                        id: aspect
+
+                                        required property var modelData
+                                        readonly property bool chosen: root.captured.indexOf(aspect.modelData.id) >= 0
+
+                                        implicitWidth: tag.implicitWidth + Metrics.s3 * 2
+                                        implicitHeight: Metrics.controlHeight
+                                        active: aspect.chosen
+                                        onClicked: root.captured = aspect.chosen ? root.captured.filter(id => id !== aspect.modelData.id) : root.captured.concat([aspect.modelData.id])
+
+                                        Ui.Label {
+                                            id: tag
+                                            anchors.centerIn: parent
+                                            text: aspect.modelData.label
+                                            role: "callout"
+                                            color: aspect.chosen ? Theme.text : Theme.textSecondary
+                                        }
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Metrics.s2
+
+                                Ui.Field {
+                                    id: presetName
+                                    Layout.fillWidth: true
+                                    placeholder: "Preset name"
+                                    onAccepted: store.clicked()
+                                }
+
+                                Ui.Button {
+                                    id: store
+                                    text: "Save"
+                                    variant: "filled"
+                                    interactive: presetName.text.trim() !== "" && root.captured.length > 0
+                                    onClicked: {
+                                        if (Sys.Appearance.savePreset(presetName.text.trim(), root.captured)) {
+                                            presetName.text = "";
+                                            root.saving = false;
+                                        }
+                                    }
+                                }
+                            }
+
+                            Ui.Divider {
+                                visible: Sys.Appearance.presets.length > 0
+                            }
+                        }
+                    }
 
                     Repeater {
-                        model: Sys.Appearance.aspects
+                        model: Sys.Appearance.presets
 
-                        Ui.Pressable {
-                            id: aspect
+                        ColumnLayout {
+                            id: presetEntry
+                            required property string modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            spacing: 0
 
-                            required property var modelData
-                            readonly property bool chosen: root.captured.indexOf(aspect.modelData.id) >= 0
-
-                            implicitWidth: tag.implicitWidth + Metrics.s3 * 2
-                            implicitHeight: Metrics.controlHeight
-                            active: aspect.chosen
-                            onClicked: root.captured = aspect.chosen ? root.captured.filter(id => id !== aspect.modelData.id) : root.captured.concat([aspect.modelData.id])
-
-                            Ui.Label {
-                                id: tag
-                                anchors.centerIn: parent
-                                text: aspect.modelData.label
-                                role: "callout"
-                                color: aspect.chosen ? Theme.text : Theme.textSecondary
+                            Ui.Divider {
+                                inset: Metrics.rowInset
+                                visible: presetEntry.index > 0
                             }
-                        }
-                    }
-                }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Metrics.s2
+                            Ui.ListRow {
+                                Layout.fillWidth: true
+                                icon: "palette"
+                                title: presetEntry.modelData
+                                onClicked: Sys.Appearance.applyPreset(presetEntry.modelData)
 
-                    Ui.Field {
-                        id: presetName
-                        Layout.fillWidth: true
-                        placeholder: "Preset name"
-                        onAccepted: store.clicked()
-                    }
-
-                    Ui.Button {
-                        id: store
-                        text: "Save"
-                        variant: "filled"
-                        interactive: presetName.text.trim() !== "" && root.captured.length > 0
-                        onClicked: {
-                            if (Sys.Appearance.savePreset(presetName.text.trim(), root.captured)) {
-                                presetName.text = "";
-                                root.saving = false;
+                                Ui.Button {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.removing === presetEntry.modelData ? "Delete" : ""
+                                    icon: root.removing === presetEntry.modelData ? "" : "close"
+                                    variant: root.removing === presetEntry.modelData ? "destructive" : "plain"
+                                    onClicked: {
+                                        if (root.removing === presetEntry.modelData) {
+                                            Sys.Appearance.deletePreset(presetEntry.modelData);
+                                            root.removing = "";
+                                        } else {
+                                            root.removing = presetEntry.modelData;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -148,20 +186,45 @@ Ui.Scroll {
             }
         }
 
-        Ui.Group {
-            title: "Colour scheme"
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Metrics.s2
 
-            ColumnLayout {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.margins: Metrics.s1
-                spacing: Metrics.s1
+                Layout.leftMargin: Metrics.s3
+
+                Ui.Label {
+                    Layout.fillWidth: true
+                    text: "Color scheme"
+                    role: "section"
+                }
+
+                Ui.Segmented {
+                    options: [
+                        { label: "All", value: "all" },
+                        { label: "Dark", value: "dark" },
+                        { label: "Light", value: "light" }
+                    ]
+                    current: root.schemeFilter
+                    onPicked: value => root.schemeFilter = value
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: Metrics.s2
+                rowSpacing: Metrics.s2
 
                 Repeater {
                     model: Sys.Appearance.schemes
 
                     Ui.Swatch {
+                        id: swatch
                         required property var modelData
                         Layout.fillWidth: true
+                        visible: root.schemeFilter === "all" || swatch.polarity === root.schemeFilter
                         scheme: modelData.name
                         source: modelData.path
                         selected: Sys.Appearance.value("color_scheme", "") === modelData.name

@@ -2,6 +2,7 @@ use crate::{fs_util::atomic_write, paths};
 use serde_json::{Map, Value};
 use std::{fs, io, path::Path};
 
+pub mod asset_preview;
 pub mod color;
 pub mod font_metrics;
 pub mod orchestrator;
@@ -71,6 +72,8 @@ fn run_cli(command: crate::ThemeCommand) -> CliResult<()> {
         crate::ThemeCommand::DeletePreset(args) => remote_preset_delete(args),
         crate::ThemeCommand::ListSchemes => cmd_list_schemes(),
         crate::ThemeCommand::ListWallpapers(args) => cmd_list_wallpapers(args),
+        crate::ThemeCommand::ListCursors(args) => cmd_list_cursors(args),
+        crate::ThemeCommand::ListIcons(args) => cmd_list_icons(args),
         crate::ThemeCommand::ListPresets => cmd_list_presets(),
         crate::ThemeCommand::Env(args) => cmd_env(&args.scheme),
         crate::ThemeCommand::Status(args) => cmd_status(args.json),
@@ -318,6 +321,30 @@ fn cmd_list_wallpapers(args: crate::ListWallpapersArgs) -> CliResult<()> {
     }
 
     print_json_value(&wallpaper_browser::json_value(&items));
+    Ok(())
+}
+
+fn cmd_list_cursors(args: crate::JsonOutputArgs) -> CliResult<()> {
+    let items = map_user_err(asset_preview::list_cursors())?;
+    if args.json {
+        print_json_value(&map_user_err(serde_json::to_value(&items))?);
+        return Ok(());
+    }
+    for item in items {
+        println!("{}", item.name);
+    }
+    Ok(())
+}
+
+fn cmd_list_icons(args: crate::JsonOutputArgs) -> CliResult<()> {
+    let items = map_user_err(asset_preview::list_icons())?;
+    if args.json {
+        print_json_value(&map_user_err(serde_json::to_value(&items))?);
+        return Ok(());
+    }
+    for item in items {
+        println!("{}", item.name);
+    }
     Ok(())
 }
 

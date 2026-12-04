@@ -1,7 +1,7 @@
 import QtQuick
 import qs
 
-// Wheel input glides to a target at the same step as `Choice`; see docs/quickshell.md.
+// Wheel input glides to a target; see docs/quickshell.md.
 Flickable {
     id: root
 

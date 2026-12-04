@@ -31,6 +31,7 @@ QtObject {
     signal fnLockChanged(var data)
     signal powerChanged(var history)
     signal focusChanged(var summary)
+    signal daemonChanged(var data)
 
     function _dispatch(line) {
         const text = String(line).trim();
@@ -91,6 +92,9 @@ QtObject {
             break;
         case "focus.changed":
             focusChanged(data);
+            break;
+        case "daemon.changed":
+            daemonChanged(data);
             break;
         }
     }

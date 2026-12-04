@@ -24,6 +24,7 @@ Pressable {
     }
 
     Rectangle {
+        id: track
         anchors.fill: parent
         radius: height / 2
         color: root.checked ? Theme.accent : Theme.fillTrack
@@ -35,10 +36,21 @@ Pressable {
             }
         }
 
+        readonly property real pad: (height - Metrics.toggleKnob) / 2
+        readonly property real knobWidth: root.pressed ? Metrics.toggleKnob + 4 : Metrics.toggleKnob
+        readonly property real targetX: root.checked ? width - knobWidth - pad : pad
+
+        Spring {
+            id: xSpring
+            to: track.targetX
+            omega: Motion.springSnappyFrequency
+            zeta: Motion.springSnappyDamping
+        }
+
         Rectangle {
-            y: (parent.height - height) / 2
-            x: root.checked ? parent.width - width - (parent.height - height) / 2 : (parent.height - height) / 2
-            width: Metrics.toggleKnob
+            y: track.pad
+            x: xSpring.value
+            width: track.knobWidth
             height: Metrics.toggleKnob
             radius: height / 2
             color: Qt.rgba(1, 1, 1, 0.97)
@@ -46,10 +58,9 @@ Pressable {
             border.color: Theme.separator
             antialiasing: true
 
-            Behavior on x {
+            Behavior on width {
                 Anim {
-                    duration: Motion.quick
-                    easing.bezierCurve: Motion.spring
+                    duration: Motion.instant
                 }
             }
         }

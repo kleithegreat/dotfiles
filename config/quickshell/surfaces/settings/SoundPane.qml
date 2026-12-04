@@ -36,14 +36,35 @@ Ui.Scroll {
             Repeater {
                 model: Sys.Audio.sinks
 
-                Ui.ListRow {
+                ColumnLayout {
+                    id: sinkRow
                     required property var modelData
+                    required property int index
+                    readonly property bool chosen: modelData === Sys.Audio.sink
 
                     Layout.fillWidth: true
-                    icon: modelData.description.indexOf("AirPods") >= 0 ? "airpods" : modelData.properties["device.api"] === "bluez5" ? "bluetooth-on" : "volume-high"
-                    title: modelData.description
-                    selected: modelData === Sys.Audio.sink
-                    onClicked: Sys.Audio.useSink(modelData)
+                    spacing: 0
+
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                        visible: sinkRow.index > 0
+                    }
+
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        icon: sinkRow.modelData.description.indexOf("AirPods") >= 0 ? "airpods" : sinkRow.modelData.properties["device.api"] === "bluez5" ? "bluetooth-on" : "volume-high"
+                        title: sinkRow.modelData.description
+                        selected: sinkRow.chosen
+                        onClicked: Sys.Audio.useSink(sinkRow.modelData)
+
+                        Ui.Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "circle-check-filled"
+                            size: Metrics.iconSm
+                            color: Theme.accent
+                            visible: sinkRow.chosen
+                        }
+                    }
                 }
             }
 

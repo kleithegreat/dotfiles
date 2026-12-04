@@ -14,6 +14,10 @@ QtObject {
     property var presets: []
     // { name, path, preview_path }; preview_path is null when its preview failed.
     property var wallpapers: []
+    // Theme name -> [{ role, path }]
+    property var cursorPreviews: ({})
+    // Theme name -> [path, ...]
+    property var iconPreviews: ({})
 
     function value(key, fallback) {
         return writes.value(key, state[key] !== undefined ? state[key] : fallback);
@@ -36,7 +40,7 @@ QtObject {
 
     // A preset is a partial patch: each aspect is the set of keys it captures.
     readonly property var aspects: [
-        { id: "scheme", label: "Colour scheme", keys: ["color_scheme"] },
+        { id: "scheme", label: "Color scheme", keys: ["color_scheme"] },
         { id: "dark_hint", label: "Browser polarity", keys: ["dark_hint"] },
         { id: "wallpaper", label: "Wallpaper", keys: ["wallpaper", "filter_wallpaper"] },
         { id: "icons", label: "Icons", keys: ["icon_theme"] },
@@ -95,6 +99,8 @@ QtObject {
         schemeList.running = true;
         presetList.running = true;
         wallpaperList.running = true;
+        cursorList.running = true;
+        iconList.running = true;
     }
 
     function _ingestState(next) {
@@ -164,6 +170,42 @@ QtObject {
                     root.wallpapers = JSON.parse(this.text);
                 } catch (error) {
                     root.wallpapers = [];
+                }
+            }
+        }
+    }
+
+    readonly property Process _cursorList: Process {
+        id: cursorList
+        command: ["desktopctl", "theme", "list-cursors", "--json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const list = JSON.parse(this.text);
+                    const map = {};
+                    for (let i = 0; i < list.length; i++)
+                        map[list[i].name] = list[i].previews || [];
+                    root.cursorPreviews = map;
+                } catch (error) {
+                    root.cursorPreviews = ({});
+                }
+            }
+        }
+    }
+
+    readonly property Process _iconList: Process {
+        id: iconList
+        command: ["desktopctl", "theme", "list-icons", "--json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const list = JSON.parse(this.text);
+                    const map = {};
+                    for (let i = 0; i < list.length; i++)
+                        map[list[i].name] = list[i].previews || [];
+                    root.iconPreviews = map;
+                } catch (error) {
+                    root.iconPreviews = ({});
                 }
             }
         }

@@ -8,6 +8,7 @@ Item {
     property url source: ""
     property string fallback: "photo"
     property real radius: Metrics.rCard
+    property int maxSourceWidth: 0
     readonly property bool loaded: picture.status === Image.Ready
 
     Rectangle {
@@ -15,6 +16,7 @@ Item {
         radius: root.radius
         color: Theme.fillTrack
         visible: !root.loaded
+        antialiasing: true
 
         Icon {
             anchors.centerIn: parent
@@ -29,9 +31,14 @@ Item {
         anchors.fill: parent
         source: root.source
         asynchronous: true
+        cache: true
+        smooth: true
         fillMode: Image.PreserveAspectCrop
-        sourceSize.width: Math.round(width * Screen.devicePixelRatio)
-        sourceSize.height: Math.round(height * Screen.devicePixelRatio)
+        sourceSize.width: {
+            const target = Math.max(1, Math.round(width * Screen.devicePixelRatio));
+            return root.maxSourceWidth > 0 ? Math.min(root.maxSourceWidth, target) : target;
+        }
+        sourceSize.height: Math.max(1, Math.round(height * Screen.devicePixelRatio))
         visible: false
     }
 
@@ -41,6 +48,7 @@ Item {
         height: root.height
         visible: false
         layer.enabled: true
+        layer.smooth: true
 
         Rectangle {
             width: root.width

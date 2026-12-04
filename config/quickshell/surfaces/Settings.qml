@@ -49,29 +49,47 @@ Item {
         id: panel
 
         anchors.centerIn: parent
-        width: 780
-        height: 560
+        width: Math.min(860, parent.width - Metrics.s8 * 2)
+        height: Math.min(620, parent.height - Metrics.detachment - Metrics.s8)
         radius: Metrics.rPanel
         elevation: 48
 
-        opacity: root.state.isOpen("settings") ? 1 : 0
-        flatten: rise.running
-        property real emerge: root.state.isOpen("settings") ? 1 : Motion.emergeScale
-        transform: Scale {
-            xScale: panel.emerge
-            yScale: panel.emerge
-            origin.x: panel.width / 2
-            origin.y: panel.height / 2
+        Ui.Spring {
+            id: emergeSpring
+            to: root.state.isOpen("settings") ? 1 : Motion.emergeScale
+            epsilon: 0.0005
+            omega: Motion.springFrequency
+            zeta: 0.90
         }
 
-        Ui.Reveal on emerge {
-            id: rise
-            shownValue: 1
+        Ui.Spring {
+            id: liftSpring
+            to: root.state.isOpen("settings") ? 0 : 10
+            epsilon: 0.1
+            omega: Motion.springFrequency
+            zeta: 0.90
         }
-        Behavior on opacity {
-            Ui.Anim {
-                duration: Motion.quick
+
+        opacity: root.state.isOpen("settings") ? 1 : 0
+        flatten: emergeSpring.running || liftSpring.running
+        transform: [
+            Scale {
+                xScale: emergeSpring.value
+                yScale: emergeSpring.value
+                origin.x: panel.width / 2
+                origin.y: panel.height / 2
+            },
+            Translate {
+                y: liftSpring.value
             }
+        ]
+
+        Ui.Reveal on opacity {
+            shownValue: 1
+            enterDuration: 180
+            exitDuration: 140
+            enterCurve: Motion.standard
+            exitCurve: Motion.exit
         }
 
         RowLayout {
@@ -80,47 +98,153 @@ Item {
 
             // ── Sidebar ────────────────────────────────────────────────────
             Item {
-                Layout.preferredWidth: 208
+                Layout.preferredWidth: 216
                 Layout.fillHeight: true
+
+                Item {
+                    anchors.fill: parent
+                    anchors.topMargin: Metrics.hairline
+                    anchors.bottomMargin: Metrics.hairline
+                    anchors.leftMargin: Metrics.hairline
+                    clip: true
+
+                    Rectangle {
+                        width: parent.width + Metrics.rPanel
+                        height: parent.height
+                        radius: Metrics.rPanel - 1
+                        color: Theme.sidebarTint
+                        antialiasing: true
+
+                        Behavior on color {
+                            Ui.Tint {
+                                duration: Motion.quick
+                            }
+                        }
+                    }
+                }
 
                 Ui.Scroll {
                     anchors.fill: parent
-                    anchors.margins: Metrics.s2
-                    anchors.topMargin: Metrics.s3
-                    contentHeight: nav.height
+                    anchors.margins: Metrics.s2 + 2
+                    anchors.topMargin: Metrics.s4
+                    anchors.bottomMargin: Metrics.s3
+                    contentHeight: navStage.height
                     indicator: false
 
-                    ColumnLayout {
-                        id: nav
+                    Item {
+                        id: navStage
                         width: parent.width
-                        spacing: Metrics.s3
+                        height: nav.implicitHeight
 
-                        Repeater {
-                            model: root.sections
+                        Rectangle {
+                            id: navPill
 
-                            ColumnLayout {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                spacing: 1
+                            property real targetY: 0
+                            property bool placed: false
 
-                                Ui.Label {
-                                    text: parent.modelData.title
-                                    role: "section"
-                                    Layout.leftMargin: Metrics.rowInset
-                                    Layout.bottomMargin: 2
-                                }
+                            Ui.Spring {
+                                id: navYSpring
+                                to: navPill.targetY
+                                animate: navPill.placed
+                                omega: Motion.springSnappyFrequency
+                                zeta: Motion.springSnappyDamping
+                            }
 
-                                Repeater {
-                                    model: parent.modelData.items
+                            x: 0
+                            y: navYSpring.value
+                            width: nav.width
+                            height: 32
+                            radius: Metrics.rControl
+                            color: Theme.fillActive
+                            antialiasing: true
+                            visible: navPill.placed
+                        }
 
-                                    Ui.ListRow {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        visible: modelData.shown
-                                        icon: modelData.icon
-                                        title: modelData.label
-                                        selected: root.state.pane === modelData.id
-                                        onClicked: root.state.pane = modelData.id
+                        ColumnLayout {
+                            id: nav
+                            width: parent.width
+                            spacing: Metrics.s3
+
+                            Repeater {
+                                model: root.sections
+
+                                ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Ui.Label {
+                                        text: parent.modelData.title
+                                        role: "section"
+                                        Layout.leftMargin: Metrics.s2 + 2
+                                        Layout.bottomMargin: 2
+                                    }
+
+                                    Repeater {
+                                        model: parent.modelData.items
+
+                                        Ui.Pressable {
+                                            id: navRow
+
+                                            required property var modelData
+                                            readonly property bool chosen: root.state.pane === modelData.id
+
+                                            function reportPos() {
+                                                if (!chosen)
+                                                    return;
+                                                const pt = mapToItem(navStage, 0, 0);
+                                                navPill.targetY = pt.y;
+                                                if (!navPill.placed)
+                                                    Qt.callLater(() => navPill.placed = true);
+                                            }
+
+                                            onChosenChanged: reportPos()
+                                            onYChanged: reportPos()
+                                            Component.onCompleted: Qt.callLater(reportPos)
+
+                                            Layout.fillWidth: true
+                                            implicitHeight: 32
+                                            visible: modelData.shown
+                                            radius: Metrics.rControl
+                                            showFill: !chosen
+                                            pressScale: 0.98
+                                            onClicked: root.state.pane = modelData.id
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: Metrics.s2
+                                                anchors.rightMargin: Metrics.s2
+                                                spacing: Metrics.s2 + 2
+
+                                                Rectangle {
+                                                    Layout.preferredWidth: 22
+                                                    Layout.preferredHeight: 22
+                                                    radius: 6
+                                                    color: navRow.chosen ? Theme.accent : Theme.fillTrack
+                                                    antialiasing: true
+
+                                                    Behavior on color {
+                                                        Ui.Tint {}
+                                                    }
+
+                                                    Ui.Icon {
+                                                        anchors.centerIn: parent
+                                                        name: navRow.modelData.icon
+                                                        size: 14
+                                                        color: navRow.chosen ? Theme.onAccent : Theme.textSecondary
+                                                    }
+                                                }
+
+                                                Ui.Label {
+                                                    Layout.fillWidth: true
+                                                    text: navRow.modelData.label
+                                                    role: "callout"
+                                                    font.weight: navRow.chosen ? Theme.weightMedium : Theme.weightRegular
+                                                    color: navRow.chosen ? Theme.text : Theme.textSecondary
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -132,25 +256,26 @@ Item {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
-                    anchors.topMargin: Metrics.s3
-                    anchors.bottomMargin: Metrics.s3
                     width: Metrics.hairline
                     color: Theme.separator
                 }
             }
 
             // ── Content ────────────────────────────────────────────────────
-            Item {
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                spacing: 0
 
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: Metrics.s5
-                    spacing: Metrics.s4
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 52
 
                     RowLayout {
-                        Layout.fillWidth: true
+                        anchors.fill: parent
+                        anchors.leftMargin: Metrics.s5
+                        anchors.rightMargin: Metrics.s4
+                        spacing: Metrics.s3
 
                         Ui.Label {
                             text: root.paneTitle
@@ -165,29 +290,65 @@ Item {
                         }
                     }
 
-                    Loader {
-                        id: pane
-
-                        active: root.visible
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        asynchronous: true
-                        source: Qt.resolvedUrl("settings/" + root.state.pane + "Pane.qml")
-
-                        opacity: status === Loader.Ready ? 1 : 0
-                        property real slide: status === Loader.Ready ? 0 : 16
-                        transform: Translate {
-                            x: pane.slide
-                        }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: Metrics.hairline
+                        color: Theme.separator
+                        opacity: (pane.item?.contentY ?? 0) > 2 ? 1 : 0
 
                         Behavior on opacity {
                             Ui.Anim {
                                 duration: Motion.instant
                             }
                         }
-                        Ui.Reveal on slide {
-                            shownValue: 0
-                            exitDuration: 0
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+
+                    Loader {
+                        id: pane
+
+                        active: root.visible
+                        anchors.fill: parent
+                        anchors.leftMargin: Metrics.s5
+                        anchors.rightMargin: Metrics.s5
+                        anchors.topMargin: Metrics.s3
+                        anchors.bottomMargin: Metrics.s5
+                        asynchronous: false
+                        source: Qt.resolvedUrl("settings/" + root.state.pane + "Pane.qml")
+
+                        property real slideY: 0
+                        transform: Translate {
+                            y: pane.slideY
+                        }
+
+                        onLoaded: paneSettle.restart()
+
+                        ParallelAnimation {
+                            id: paneSettle
+
+                            Ui.Anim {
+                                target: pane
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: 170
+                                easing.bezierCurve: Motion.standard
+                            }
+                            Ui.Anim {
+                                target: pane
+                                property: "slideY"
+                                from: 8
+                                to: 0
+                                duration: 220
+                                easing.bezierCurve: Motion.enter
+                            }
                         }
                     }
                 }

@@ -4,7 +4,7 @@ import QtQuick
 import QtCore
 import Quickshell.Io
 
-// Colour and type roles derived from the generated scheme; see docs/quickshell.md.
+// Color and type roles derived from the generated scheme; see docs/quickshell.md.
 QtObject {
     id: root
 
@@ -38,7 +38,7 @@ QtObject {
 
     Component.onCompleted: _parse()
 
-    // ── Colour arithmetic ──────────────────────────────────────────────────
+    // ── Color arithmetic ───────────────────────────────────────────────────
 
     function _channel(value) {
         return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
@@ -73,6 +73,7 @@ QtObject {
 
     readonly property color base: _bg
     readonly property color raised: _read("bg1", "#3c3836")
+    readonly property color sidebarTint: mix(base, raised, dark ? 0.35 : 0.45)
 
     // ── Interaction fills ──────────────────────────────────────────────────
     // Alpha over whatever they sit on, so one ladder serves glass, cards and both polarities.
@@ -98,7 +99,7 @@ QtObject {
 
     readonly property color accent: _read("accent", "#458588")
     readonly property color accentSoft: withAlpha(accent, dark ? 0.22 : 0.18)
-    // Cards are never translucent, so this composites to a flat colour.
+    // Cards are never translucent, so this composites to a flat color.
     readonly property color accentSurface: mix(raised, accent, dark ? 0.28 : 0.20)
     readonly property color onAccent: luminance(accent) > 0.1791 ? Qt.rgba(0, 0, 0, 0.92) : Qt.rgba(1, 1, 1, 0.96)
 
@@ -133,6 +134,6 @@ QtObject {
     readonly property int weightMedium: Font.Medium
     readonly property int weightSemi: Font.DemiBold
 
-    // Numerals that change in place must not reflow their neighbours.
+    // Numerals that change in place must not reflow their neighbors.
     readonly property var tabular: ({ "tnum": 1 })
 }

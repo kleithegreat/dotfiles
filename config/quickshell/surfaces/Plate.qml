@@ -44,7 +44,7 @@ Item {
         id: hSpring
         to: root.page ? root.page.panelHeight : 0
     }
-    // A closed drawer re-centres at once; an open one travels to its next control.
+    // A closed drawer re-centers at once; an open one travels to its next control.
     Ui.Spring {
         id: cxSpring
         to: root.state.anchor

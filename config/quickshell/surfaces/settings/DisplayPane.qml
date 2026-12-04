@@ -119,9 +119,9 @@ Ui.Scroll {
             const parsed = String(listed[i]).match(/^(\d+)x(\d+)@([\d.]+)Hz$/);
             if (!parsed)
                 continue;
-            const key = parsed[1] + "x" + parsed[2];
+            const key = parsed[1] + " × " + parsed[2];
             const rate = Math.round(parseFloat(parsed[3]));
-            const id = key + "@" + rate;
+            const id = parsed[1] + "x" + parsed[2] + "@" + rate;
             if (seen[id])
                 continue;
             seen[id] = true;
@@ -135,46 +135,49 @@ Ui.Scroll {
         width: root.width
         spacing: Metrics.s4
 
-        Ui.Card {
-            Layout.fillWidth: true
-            implicitHeight: confirmRow.implicitHeight + Metrics.s3 * 2
-            visible: root.confirmLeft > 0
-            color: Theme.accentSurface
+        Ui.Disclosure {
+            open: root.confirmLeft > 0
 
-            RowLayout {
-                id: confirmRow
-                anchors.fill: parent
-                anchors.margins: Metrics.s3
-                spacing: Metrics.s3
+            Ui.Card {
+                Layout.fillWidth: true
+                implicitHeight: confirmRow.implicitHeight + Metrics.s3 * 2
+                color: Theme.accentSurface
 
-                Ui.Label {
-                    Layout.fillWidth: true
-                    text: "Keep these display settings?"
-                    role: "body"
-                }
+                RowLayout {
+                    id: confirmRow
+                    anchors.fill: parent
+                    anchors.margins: Metrics.s3
+                    spacing: Metrics.s3
 
-                Ui.Label {
-                    text: root.confirmLeft + "s"
-                    role: "callout"
-                    numeric: true
-                }
+                    Ui.Label {
+                        Layout.fillWidth: true
+                        text: "Keep these display settings?"
+                        role: "body"
+                    }
 
-                Ui.Button {
-                    text: "Revert"
-                    onClicked: root.revert()
-                }
+                    Ui.Label {
+                        text: root.confirmLeft + "s"
+                        role: "callout"
+                        numeric: true
+                    }
 
-                Ui.Button {
-                    text: "Keep"
-                    variant: "filled"
-                    onClicked: root.keep()
+                    Ui.Button {
+                        text: "Revert"
+                        onClicked: root.revert()
+                    }
+
+                    Ui.Button {
+                        text: "Keep"
+                        variant: "filled"
+                        onClicked: root.keep()
+                    }
                 }
             }
         }
 
         Ui.Group {
             title: "Arrangement"
-            footnote: "Drag a display to where it sits on your desk. Edges snap together."
+            footnote: Sys.Displays.monitors.length > 1 ? "Drag to arrange" : ""
 
             Ui.DisplayArrangement {
                 Layout.fillWidth: true
@@ -232,7 +235,7 @@ Ui.Scroll {
                     Layout.fillWidth: true
                     icon: "layout"
                     title: "Main display"
-                    subtitle: Sys.Displays.primary === "" ? "Chosen automatically" : "Carries the bar and workspaces 1-9"
+                    subtitle: Sys.Displays.primary === "" ? "Automatic" : "Primary"
                     interactive: false
 
                     Ui.Toggle {
@@ -246,27 +249,28 @@ Ui.Scroll {
                     inset: Metrics.rowInset
                 }
 
-                Ui.ListRow {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    title: "Resolution"
-                    subtitle: root.pendingFor(screen.monitor, "width") + " × " + root.pendingFor(screen.monitor, "height") + " at " + Math.round(root.pendingFor(screen.monitor, "refreshRate")) + " Hz"
-                    interactive: false
-                }
+                    Layout.margins: Metrics.rowInset
+                    spacing: Metrics.s2
 
-                Ui.Choice {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Metrics.rowInset
-                    Layout.rightMargin: Metrics.rowInset
-                    Layout.bottomMargin: Metrics.s2
-                    options: root.modesFor(screen.monitor)
-                    current: root.pendingFor(screen.monitor, "width") + "x" + root.pendingFor(screen.monitor, "height") + "@" + Math.round(root.pendingFor(screen.monitor, "refreshRate"))
-                    onPicked: value => {
-                        const chosen = root.modesFor(screen.monitor).find(mode => mode.value === value);
-                        if (!chosen)
-                            return;
-                        root.edit(screen.monitor.name, "width", chosen.width);
-                        root.edit(screen.monitor.name, "height", chosen.height);
-                        root.edit(screen.monitor.name, "refreshRate", chosen.rate);
+                    Ui.Label {
+                        text: "Resolution"
+                        role: "body"
+                    }
+
+                    Ui.Dropdown {
+                        Layout.fillWidth: true
+                        options: root.modesFor(screen.monitor)
+                        current: root.pendingFor(screen.monitor, "width") + "x" + root.pendingFor(screen.monitor, "height") + "@" + Math.round(root.pendingFor(screen.monitor, "refreshRate"))
+                        onPicked: value => {
+                            const chosen = root.modesFor(screen.monitor).find(mode => mode.value === value);
+                            if (!chosen)
+                                return;
+                            root.edit(screen.monitor.name, "width", chosen.width);
+                            root.edit(screen.monitor.name, "height", chosen.height);
+                            root.edit(screen.monitor.name, "refreshRate", chosen.rate);
+                        }
                     }
                 }
 
@@ -279,7 +283,7 @@ Ui.Scroll {
                     title: "Scale"
                     interactive: false
 
-                    Ui.Choice {
+                    Ui.Segmented {
                         anchors.verticalCenter: parent.verticalCenter
                         options: [{ label: "100%", value: "1" }, { label: "125%", value: "1.25" }, { label: "150%", value: "1.5" }, { label: "200%", value: "2" }]
                         current: String(root.pendingFor(screen.monitor, "scale"))
@@ -296,7 +300,7 @@ Ui.Scroll {
                     title: "Rotation"
                     interactive: false
 
-                    Ui.Choice {
+                    Ui.Segmented {
                         anchors.verticalCenter: parent.verticalCenter
                         options: [{ label: "0°", value: "0" }, { label: "90°", value: "1" }, { label: "180°", value: "2" }, { label: "270°", value: "3" }]
                         current: String(root.pendingFor(screen.monitor, "transform") || 0)
@@ -322,31 +326,33 @@ Ui.Scroll {
             }
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            visible: root.dirty
-            spacing: Metrics.s2
+        Ui.Disclosure {
+            open: root.dirty
 
-            Item {
+            RowLayout {
                 Layout.fillWidth: true
-            }
+                spacing: Metrics.s2
 
-            Ui.Button {
-                text: "Discard"
-                onClicked: root.edits = ({})
-            }
+                Item {
+                    Layout.fillWidth: true
+                }
 
-            Ui.Button {
-                text: "Apply"
-                variant: "filled"
-                interactive: !Sys.Displays.applying
-                onClicked: root.apply()
+                Ui.Button {
+                    text: "Discard"
+                    onClicked: root.edits = ({})
+                }
+
+                Ui.Button {
+                    text: "Apply"
+                    variant: "filled"
+                    interactive: !Sys.Displays.applying
+                    onClicked: root.apply()
+                }
             }
         }
 
         Ui.Group {
             title: "Night Light"
-            footnote: Sys.NightLight.mode === "auto" ? "Following the sunrise and sunset schedule." : ""
 
             Ui.ListRow {
                 Layout.fillWidth: true
@@ -372,7 +378,7 @@ Ui.Scroll {
                 title: "Schedule"
                 interactive: false
 
-                Ui.Choice {
+                Ui.Segmented {
                     anchors.verticalCenter: parent.verticalCenter
                     options: [{ label: "Auto", value: "auto" }, { label: "On", value: "on" }, { label: "Off", value: "off" }]
                     current: Sys.NightLight.mode

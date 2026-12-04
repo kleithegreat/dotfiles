@@ -41,26 +41,35 @@ Ui.Scroll {
             Repeater {
                 model: Sys.Bluetooth.connected.concat(Sys.Bluetooth.paired)
 
-                Ui.ListRow {
+                ColumnLayout {
                     id: device
-
                     required property var modelData
-
+                    required property int index
                     Layout.fillWidth: true
-                    icon: modelData.connected ? "bluetooth-connected" : "bluetooth-on"
-                    iconColor: modelData.connected ? Theme.accent : Theme.textSecondary
-                    title: modelData.name
-                    subtitle: {
-                        const battery = Sys.Bluetooth.batteryFor(device.modelData);
-                        const state = device.modelData.connected ? "Connected" : "Paired";
-                        return battery >= 0 ? state + " · " + battery + "%" : state;
-                    }
-                    onClicked: modelData.connected ? Sys.Bluetooth.disconnect(modelData) : Sys.Bluetooth.connect(modelData)
+                    spacing: 0
 
-                    Ui.Button {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Forget"
-                        onClicked: Sys.Bluetooth.forget(device.modelData)
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                        visible: device.index > 0
+                    }
+
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        icon: device.modelData.connected ? "bluetooth-connected" : "bluetooth-on"
+                        iconColor: device.modelData.connected ? Theme.accent : Theme.textSecondary
+                        title: device.modelData.name
+                        subtitle: {
+                            const battery = Sys.Bluetooth.batteryFor(device.modelData);
+                            const state = device.modelData.connected ? "Connected" : "Paired";
+                            return battery >= 0 ? state + " · " + battery + "%" : state;
+                        }
+                        onClicked: device.modelData.connected ? Sys.Bluetooth.disconnect(device.modelData) : Sys.Bluetooth.connect(device.modelData)
+
+                        Ui.Button {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Forget"
+                            onClicked: Sys.Bluetooth.forget(device.modelData)
+                        }
                     }
                 }
             }
@@ -76,29 +85,40 @@ Ui.Scroll {
                 battery: Sys.AirPods.battery
             }
 
-            Ui.ListRow {
-                Layout.fillWidth: true
+            Ui.Divider {
+                inset: Metrics.rowInset
                 visible: Sys.AirPods.hasNoise
-                title: "Noise control"
-                interactive: false
             }
 
-            Ui.Choice {
+            ColumnLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: Metrics.rowInset
-                Layout.rightMargin: Metrics.rowInset
-                Layout.bottomMargin: Metrics.rowInset
+                Layout.margins: Metrics.rowInset
                 visible: Sys.AirPods.hasNoise
-                options: Sys.AirPods.noiseModes
-                current: Sys.AirPods.noise
-                onPicked: mode => Sys.AirPods.setNoise(mode)
+                spacing: Metrics.s2
+
+                Ui.Label {
+                    text: "Noise control"
+                    role: "body"
+                }
+
+                Ui.Segmented {
+                    Layout.fillWidth: true
+                    fullWidth: true
+                    options: Sys.AirPods.noiseModes
+                    current: Sys.AirPods.noise
+                    onPicked: mode => Sys.AirPods.setNoise(mode)
+                }
+            }
+
+            Ui.Divider {
+                inset: Metrics.rowInset
+                visible: Sys.AirPods.hasAwareness
             }
 
             Ui.ListRow {
                 Layout.fillWidth: true
                 visible: Sys.AirPods.hasAwareness
                 title: "Conversation awareness"
-                subtitle: "Lowers media and lets voices through when you speak"
                 interactive: false
 
                 Ui.Toggle {
@@ -112,21 +132,23 @@ Ui.Scroll {
         Ui.Group {
             title: "AirPods nearby"
 
-            Ui.ListRow {
+            ColumnLayout {
                 Layout.fillWidth: true
-                title: "Show an open case"
-                subtitle: "A case can't say whose it is, only how close it is"
-                interactive: false
-            }
+                Layout.margins: Metrics.rowInset
+                spacing: Metrics.s2
 
-            Ui.Choice {
-                Layout.fillWidth: true
-                Layout.leftMargin: Metrics.rowInset
-                Layout.rightMargin: Metrics.rowInset
-                Layout.bottomMargin: Metrics.rowInset
-                options: Sys.AirPods.reaches
-                current: Sys.AirPods.reach
-                onPicked: value => Sys.AirPods.setReach(value)
+                Ui.Label {
+                    text: "Case proximity"
+                    role: "body"
+                }
+
+                Ui.Segmented {
+                    Layout.fillWidth: true
+                    fullWidth: true
+                    options: Sys.AirPods.reaches
+                    current: Sys.AirPods.reach
+                    onPicked: value => Sys.AirPods.setReach(value)
+                }
             }
         }
 
@@ -137,19 +159,30 @@ Ui.Scroll {
             Repeater {
                 model: Sys.Bluetooth.discovered
 
-                Ui.ListRow {
+                ColumnLayout {
                     id: nearbyRow
                     required property var modelData
+                    required property int index
                     readonly property bool pairing: Sys.Bluetooth.pairingAddress === nearbyRow.modelData.address
 
                     Layout.fillWidth: true
-                    icon: "bluetooth-on"
-                    title: nearbyRow.modelData.name
-                    subtitle: nearbyRow.pairing ? "Pairing…" : nearbyRow.modelData.address
-                    chevron: !nearbyRow.pairing
-                    interactive: Sys.Bluetooth.pairingAddress === ""
-                    opacity: nearbyRow.pairing ? Theme.pendingAlpha : 1.0
-                    onClicked: Sys.Bluetooth.pair(nearbyRow.modelData)
+                    spacing: 0
+
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                        visible: nearbyRow.index > 0
+                    }
+
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        icon: "bluetooth-on"
+                        title: nearbyRow.modelData.name
+                        subtitle: nearbyRow.pairing ? "Pairing…" : nearbyRow.modelData.address
+                        chevron: !nearbyRow.pairing
+                        interactive: Sys.Bluetooth.pairingAddress === ""
+                        opacity: nearbyRow.pairing ? Theme.pendingAlpha : 1.0
+                        onClicked: Sys.Bluetooth.pair(nearbyRow.modelData)
+                    }
                 }
             }
 

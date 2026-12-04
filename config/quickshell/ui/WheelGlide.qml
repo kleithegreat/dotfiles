@@ -1,16 +1,15 @@
 import QtQuick
 import qs
 
-// Wheel input glides `flick` along one axis, stretching past an edge by hand; see docs/quickshell.md.
+// Wheel input glides `flick` along the vertical axis, stretching past an edge by hand; see docs/quickshell.md.
 Item {
     id: root
 
     required property Flickable flick
-    property bool horizontal: false
     property bool active: true
 
     readonly property bool running: glide.running
-    readonly property real limit: horizontal ? Math.max(0, flick.contentWidth - flick.width) : Math.max(0, flick.contentHeight - flick.height)
+    readonly property real limit: Math.max(0, flick.contentHeight - flick.height)
     property real _target: 0
 
     anchors.fill: parent
@@ -24,7 +23,7 @@ Item {
     }
 
     function scrollBy(delta) {
-        const current = horizontal ? flick.contentX : flick.contentY;
+        const current = flick.contentY;
         const next = (glide.running ? _target : current) + delta;
         const past = next < 0 ? -next : next > limit ? next - limit : 0;
 
@@ -51,7 +50,7 @@ Item {
     NumberAnimation {
         id: glide
         target: root.flick
-        property: root.horizontal ? "contentX" : "contentY"
+        property: "contentY"
         duration: Motion.quick
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Motion.enter
@@ -60,9 +59,6 @@ Item {
     WheelHandler {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         enabled: root.active && root.limit > 0
-        onWheel: event => {
-            const delta = root.horizontal && event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y;
-            root.scrollBy(-delta / 120 * Metrics.wheelStep);
-        }
+        onWheel: event => root.scrollBy(-event.angleDelta.y / 120 * Metrics.wheelStep)
     }
 }

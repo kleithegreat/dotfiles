@@ -103,6 +103,10 @@ enum ThemeCommand {
     ListSchemes,
     /// List wallpapers and cached preview paths.
     ListWallpapers(ListWallpapersArgs),
+    /// List installed cursor themes and preview PNG paths.
+    ListCursors(JsonOutputArgs),
+    /// List installed icon themes and sample icon paths.
+    ListIcons(JsonOutputArgs),
     /// List available presets.
     ListPresets,
     /// Materialize per-scheme terminal files and print shell overrides.

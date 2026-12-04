@@ -1,13 +1,13 @@
 import QtQuick
 import qs
 
-// Bars over a time axis with gridlines, after macOS's battery charts.
+// Bars over a time axis with gridlines, after macOS's battery and screen-time charts.
 Item {
     id: root
 
     // Each a fraction of the plot height, or null for no bar.
     property var values: []
-    // Per-bar colours; `fill` where absent.
+    // Per-bar colors; `fill` where absent.
     property var tints: []
     property color fill: Theme.accent
     // Bars whose column is washed in `shade`, such as time on the charger.
@@ -17,6 +17,15 @@ Item {
     property var yLabels: []
     // `{ at, text }`, `at` a fraction of the width.
     property var xLabels: []
+    // Optional horizontal reference line (0..1 fraction).
+    property real referenceValue: -1
+    property string referenceLabel: ""
+    // Interactive bar selection & hover feedback.
+    property bool interactive: false
+    property int selectedIndex: -1
+    property int hoveredIndex: -1
+
+    signal barClicked(int index)
 
     implicitHeight: 128
 
@@ -76,23 +85,70 @@ Item {
         Repeater {
             model: root.values.length
 
-            Rectangle {
+            Item {
+                id: col
                 required property int index
                 readonly property var value: root.values[index]
+                readonly property bool hovered: root.interactive && root.hoveredIndex === index
+                readonly property color baseColor: root.tints[index] ?? root.fill
 
-                x: index * root._slot + root._gap / 2
-                anchors.bottom: parent.bottom
-                width: Math.max(1, root._slot - root._gap)
-                height: value === null || value === undefined ? 0 : Math.max(2, plot.height * Math.min(1, value))
-                radius: Math.min(width / 2, 2)
-                color: root.tints[index] ?? root.fill
-                antialiasing: true
+                x: index * root._slot
+                width: root._slot
+                height: plot.height
 
-                Behavior on height {
-                    Anim {
-                        duration: Motion.settled
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    width: Math.max(1, root._slot - root._gap)
+                    height: col.value === null || col.value === undefined ? 0 : Math.max(2, plot.height * Math.min(1, col.value))
+                    radius: Math.min(width / 2, 4)
+                    color: col.hovered ? Theme.mix(col.baseColor, Theme.text, 0.16) : col.baseColor
+                    antialiasing: true
+
+                    Behavior on height {
+                        Anim {
+                            duration: Motion.settled
+                        }
+                    }
+                    Behavior on color {
+                        Tint {}
                     }
                 }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: root.interactive
+                    hoverEnabled: root.interactive
+                    cursorShape: root.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onEntered: root.hoveredIndex = col.index
+                    onExited: {
+                        if (root.hoveredIndex === col.index)
+                            root.hoveredIndex = -1;
+                    }
+                    onClicked: root.barClicked(col.index)
+                }
+            }
+        }
+
+        Item {
+            width: plot.width
+            y: plot.height * (1 - Math.max(0, Math.min(1, root.referenceValue)))
+            visible: root.referenceValue >= 0 && root.referenceValue <= 1
+            z: 2
+
+            Rectangle {
+                width: parent.width
+                height: Metrics.hairline
+                color: Theme.withAlpha(Theme.positive, 0.7)
+            }
+
+            Label {
+                x: parent.width + Metrics.s1
+                anchors.verticalCenter: parent.top
+                text: root.referenceLabel
+                role: "caption"
+                color: Theme.positive
+                visible: text !== ""
             }
         }
     }

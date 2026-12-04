@@ -6,7 +6,7 @@ import QtQuick
 QtObject {
     readonly property var systemFonts: ["SF Pro", "Geist", "Inter", "Overpass", "IBM Plex Sans", "Rubik", "Noto Sans", "Cantarell", "Source Sans 3"]
 
-    // The value the backend wants differs from the name a person recognises.
+    // The value the backend wants differs from the name a person recognizes.
     readonly property var monoFonts: [
         { label: "JetBrains Mono", value: "JetBrainsMono Nerd Font" },
         { label: "Berkeley Mono", value: "TX02 Nerd Font" },

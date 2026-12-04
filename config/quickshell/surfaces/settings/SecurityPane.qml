@@ -9,7 +9,7 @@ Ui.Scroll {
 
     contentHeight: body.height
 
-    // One enrolment card serves both; only one can run at a time.
+    // One enrollment card serves both; only one can run at a time.
     readonly property bool faceShown: Sys.Face.phase !== ""
     readonly property string phase: faceShown ? Sys.Face.phase : Sys.Fingerprint.phase
 
@@ -18,7 +18,7 @@ Ui.Scroll {
         "enroll-stage-passed": "Lift, then rest your finger again",
         "enroll-retry-scan": "That one didn't register. Try again",
         "enroll-swipe-too-short": "Hold your finger a little longer",
-        "enroll-finger-not-centered": "Centre your finger on the sensor",
+        "enroll-finger-not-centered": "Center your finger on the sensor",
         "enroll-remove-and-retry": "Lift your finger and try again",
         "enroll-duplicate": "This finger is already added",
         "enroll-data-full": "The reader has no room for another fingerprint",
@@ -59,11 +59,11 @@ Ui.Scroll {
 
         Ui.Card {
             Layout.fillWidth: true
-            implicitHeight: enrolment.implicitHeight + Metrics.s5 * 2
+            implicitHeight: enrollment.implicitHeight + Metrics.s5 * 2
             visible: root.phase !== ""
 
             ColumnLayout {
-                id: enrolment
+                id: enrollment
                 anchors.centerIn: parent
                 width: parent.width - Metrics.s5 * 2
                 spacing: Metrics.s2
@@ -185,39 +185,51 @@ Ui.Scroll {
 
         Ui.Group {
             title: "Face"
-            footnote: "Unlocks the lock screen and sudo. The login screen still takes your password."
             visible: Sys.Host.face
 
             Repeater {
                 model: Sys.Face.models
 
-                Ui.ListRow {
+                ColumnLayout {
                     id: face
-
                     required property var modelData
-
+                    required property int index
                     Layout.fillWidth: true
-                    icon: "face-id"
-                    iconColor: Theme.accent
-                    title: modelData.label
-                    subtitle: "Added " + Qt.formatDate(new Date(modelData.time.replace(" ", "T")), "d MMMM yyyy")
-                    interactive: false
+                    spacing: 0
 
-                    Ui.Button {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Remove"
-                        variant: "plain"
-                        interactive: !Sys.Face.busy && root.phase === ""
-                        onClicked: Sys.Face.forget(face.modelData.id)
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                        visible: face.index > 0
+                    }
+
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        icon: "face-id"
+                        iconColor: Theme.accent
+                        title: face.modelData.label
+                        subtitle: "Added " + Qt.formatDate(new Date(face.modelData.time.replace(" ", "T")), "d MMMM yyyy")
+                        interactive: false
+
+                        Ui.Button {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Remove"
+                            variant: "plain"
+                            interactive: !Sys.Face.busy && root.phase === ""
+                            onClicked: Sys.Face.forget(face.modelData.id)
+                        }
                     }
                 }
+            }
+
+            Ui.Divider {
+                inset: Metrics.rowInset
+                visible: Sys.Face.models.length > 0
             }
 
             Ui.ListRow {
                 Layout.fillWidth: true
                 icon: "face-id"
                 title: Sys.Face.models.length > 0 ? "Add another look" : "Add your face"
-                subtitle: Sys.Face.models.length > 0 ? "With glasses, say, or in different light" : ""
                 interactive: false
 
                 Ui.Button {
@@ -237,25 +249,35 @@ Ui.Scroll {
             Repeater {
                 model: Sys.Fingerprint.fingers
 
-                Ui.ListRow {
+                ColumnLayout {
                     id: finger
-
                     required property var modelData
+                    required property int index
                     readonly property bool present: Sys.Fingerprint.has(modelData.id)
 
                     Layout.fillWidth: true
-                    icon: "fingerprint"
-                    iconColor: finger.present ? Theme.accent : Theme.textSecondary
-                    title: modelData.label
-                    subtitle: finger.present ? "Added" : ""
-                    interactive: false
+                    spacing: 0
 
-                    Ui.Button {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: finger.present ? "Remove" : "Add"
-                        variant: finger.present ? "plain" : "tinted"
-                        interactive: !Sys.Fingerprint.busy && root.phase === ""
-                        onClicked: finger.present ? Sys.Fingerprint.forget(finger.modelData.id) : Sys.Fingerprint.start(finger.modelData.id)
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                        visible: finger.index > 0
+                    }
+
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        icon: "fingerprint"
+                        iconColor: finger.present ? Theme.accent : Theme.textSecondary
+                        title: finger.modelData.label
+                        subtitle: finger.present ? "Added" : ""
+                        interactive: false
+
+                        Ui.Button {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: finger.present ? "Remove" : "Add"
+                            variant: finger.present ? "plain" : "tinted"
+                            interactive: !Sys.Fingerprint.busy && root.phase === ""
+                            onClicked: finger.present ? Sys.Fingerprint.forget(finger.modelData.id) : Sys.Fingerprint.start(finger.modelData.id)
+                        }
                     }
                 }
             }

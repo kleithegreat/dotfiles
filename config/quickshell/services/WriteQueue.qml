@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell.Io
 
-// The one serialised `desktopctl` write queue ([[quickshell]]).
+// The one serialized `desktopctl` write queue ([[quickshell]]).
 QtObject {
     id: root
 

@@ -4,7 +4,7 @@ import Quickshell.Hyprland
 import qs
 import qs.ui as Ui
 
-// Width carries occupancy, colour carries focus; nothing moves on hover.
+// Width carries occupancy, color carries focus; nothing moves on hover.
 RowLayout {
     id: root
 

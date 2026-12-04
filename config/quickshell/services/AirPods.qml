@@ -22,8 +22,8 @@ QtObject {
     readonly property string reach: writes.value("reach", _reach)
     readonly property var reaches: [
         { value: "off", label: "Off" },
-        { value: "close", label: "Next to this computer" },
-        { value: "near", label: "Within reach" }
+        { value: "close", label: "Close" },
+        { value: "near", label: "Nearby" }
     ]
 
     readonly property var noiseModes: [

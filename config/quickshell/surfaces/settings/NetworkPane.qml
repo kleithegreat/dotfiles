@@ -114,19 +114,15 @@ Ui.Scroll {
                 subtitle: Sys.Network.dns
                 interactive: false
 
-                Row {
+                Ui.Segmented {
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: Metrics.s1
-
-                    Repeater {
-                        model: [{ label: "Auto", value: "auto" }, { label: "Cloudflare", value: "1.1.1.1" }, { label: "Quad9", value: "9.9.9.9" }]
-
-                        Ui.Button {
-                            required property var modelData
-                            text: modelData.label
-                            onClicked: Sys.Network.setDns(modelData.value)
-                        }
-                    }
+                    options: [
+                        { label: "Auto", value: "auto" },
+                        { label: "Cloudflare", value: "1.1.1.1" },
+                        { label: "Quad9", value: "9.9.9.9" }
+                    ]
+                    current: Sys.Network.dns === "1.1.1.1" ? "1.1.1.1" : Sys.Network.dns === "9.9.9.9" ? "9.9.9.9" : "auto"
+                    onPicked: value => Sys.Network.setDns(value)
                 }
             }
         }
@@ -141,6 +137,7 @@ Ui.Scroll {
                 ColumnLayout {
                     id: entry
 
+                    required property int index
                     required property string ssid
                     required property int signal
                     required property string security
@@ -148,6 +145,11 @@ Ui.Scroll {
 
                     Layout.fillWidth: true
                     spacing: 0
+
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                        visible: entry.index > 0
+                    }
 
                     Ui.ListRow {
                         Layout.fillWidth: true
@@ -188,39 +190,42 @@ Ui.Scroll {
                         }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Metrics.rowInset
-                        Layout.rightMargin: Metrics.rowInset
-                        Layout.bottomMargin: Metrics.s2
-                        spacing: Metrics.s2
-                        visible: root.prompting === entry.ssid
+                    Ui.Disclosure {
+                        open: root.prompting === entry.ssid
 
-                        Ui.Field {
-                            id: identity
+                        RowLayout {
                             Layout.fillWidth: true
-                            placeholder: "Username"
-                            visible: root.promptKind === "enterprise"
-                        }
+                            Layout.leftMargin: Metrics.rowInset
+                            Layout.rightMargin: Metrics.rowInset
+                            Layout.bottomMargin: Metrics.s2
+                            spacing: Metrics.s2
 
-                        Ui.Field {
-                            id: secret
-                            Layout.fillWidth: true
-                            placeholder: "Password"
-                            echo: TextInput.Password
-                            onAccepted: submit.clicked()
-                        }
+                            Ui.Field {
+                                id: identity
+                                Layout.fillWidth: true
+                                placeholder: "Username"
+                                visible: root.promptKind === "enterprise"
+                            }
 
-                        Ui.Button {
-                            id: submit
-                            text: "Join"
-                            variant: "filled"
-                            onClicked: {
-                                if (root.promptKind === "enterprise")
-                                    Sys.Network.connectEnterprise(entry.ssid, identity.text, secret.text);
-                                else
-                                    Sys.Network.connectWithPassword(entry.ssid, secret.text);
-                                secret.text = "";
+                            Ui.Field {
+                                id: secret
+                                Layout.fillWidth: true
+                                placeholder: "Password"
+                                echo: TextInput.Password
+                                onAccepted: submit.clicked()
+                            }
+
+                            Ui.Button {
+                                id: submit
+                                text: "Join"
+                                variant: "filled"
+                                onClicked: {
+                                    if (root.promptKind === "enterprise")
+                                        Sys.Network.connectEnterprise(entry.ssid, identity.text, secret.text);
+                                    else
+                                        Sys.Network.connectWithPassword(entry.ssid, secret.text);
+                                    secret.text = "";
+                                }
                             }
                         }
                     }
@@ -261,73 +266,75 @@ Ui.Scroll {
                 onClicked: relays.open = !relays.open
             }
 
-            ColumnLayout {
+            Ui.Disclosure {
                 id: relays
-                property bool open: false
                 property string expandedCountry: ""
 
-                Layout.fillWidth: true
-                Layout.leftMargin: Metrics.rowInset
-                spacing: 0
-                visible: open
-
-                Ui.ListRow {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    title: "Automatic"
-                    subtitle: "Let Mullvad pick the fastest server"
-                    selected: Sys.Mullvad.selectedCountry === ""
-                    onClicked: Sys.Mullvad.setLocation("any", "")
-                }
+                    Layout.leftMargin: Metrics.rowInset
+                    spacing: 0
 
-                Repeater {
-                    model: relays.open ? Sys.Mullvad.relays : []
-
-                    ColumnLayout {
-                        id: country
-
-                        required property var modelData
-                        readonly property bool expanded: relays.expandedCountry === modelData.code
-                        readonly property bool hasCities: modelData.cities.length > 0
-
+                    Ui.ListRow {
                         Layout.fillWidth: true
-                        spacing: 0
+                        title: "Automatic"
+                        selected: Sys.Mullvad.selectedCountry === ""
+                        onClicked: Sys.Mullvad.setLocation("any", "")
+                    }
 
-                        Ui.ListRow {
-                            Layout.fillWidth: true
-                            title: country.modelData.name
-                            subtitle: country.hasCities ? country.modelData.cities.length + " cities" : ""
-                            selected: Sys.Mullvad.selectedCountry === country.modelData.code
-                            chevron: country.hasCities
-                            onClicked: {
-                                if (country.hasCities)
-                                    relays.expandedCountry = country.expanded ? "" : country.modelData.code;
-                                else
-                                    Sys.Mullvad.setLocation(country.modelData.code, "");
-                            }
-                        }
+                    Repeater {
+                        model: relays.open ? Sys.Mullvad.relays : []
 
                         ColumnLayout {
+                            id: country
+
+                            required property var modelData
+                            readonly property bool expanded: relays.expandedCountry === modelData.code
+                            readonly property bool hasCities: modelData.cities.length > 0
+
                             Layout.fillWidth: true
-                            Layout.leftMargin: Metrics.rowInset
                             spacing: 0
-                            visible: country.expanded && country.hasCities
 
                             Ui.ListRow {
                                 Layout.fillWidth: true
-                                title: "Any city"
-                                selected: Sys.Mullvad.selectedCountry === country.modelData.code && Sys.Mullvad.selectedCity === ""
-                                onClicked: Sys.Mullvad.setLocation(country.modelData.code, "")
+                                title: country.modelData.name
+                                subtitle: country.hasCities ? country.modelData.cities.length + " cities" : ""
+                                selected: Sys.Mullvad.selectedCountry === country.modelData.code
+                                chevron: country.hasCities
+                                onClicked: {
+                                    if (country.hasCities)
+                                        relays.expandedCountry = country.expanded ? "" : country.modelData.code;
+                                    else
+                                        Sys.Mullvad.setLocation(country.modelData.code, "");
+                                }
                             }
 
-                            Repeater {
-                                model: country.expanded ? country.modelData.cities : []
+                            Ui.Disclosure {
+                                open: country.expanded && country.hasCities
 
-                                Ui.ListRow {
-                                    required property var modelData
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    title: modelData.name
-                                    selected: Sys.Mullvad.selectedCountry === country.modelData.code && Sys.Mullvad.selectedCity === modelData.code
-                                    onClicked: Sys.Mullvad.setLocation(country.modelData.code, modelData.code)
+                                    Layout.leftMargin: Metrics.rowInset
+                                    spacing: 0
+
+                                    Ui.ListRow {
+                                        Layout.fillWidth: true
+                                        title: "Any city"
+                                        selected: Sys.Mullvad.selectedCountry === country.modelData.code && Sys.Mullvad.selectedCity === ""
+                                        onClicked: Sys.Mullvad.setLocation(country.modelData.code, "")
+                                    }
+
+                                    Repeater {
+                                        model: country.expanded ? country.modelData.cities : []
+
+                                        Ui.ListRow {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            title: modelData.name
+                                            selected: Sys.Mullvad.selectedCountry === country.modelData.code && Sys.Mullvad.selectedCity === modelData.code
+                                            onClicked: Sys.Mullvad.setLocation(country.modelData.code, modelData.code)
+                                        }
+                                    }
                                 }
                             }
                         }

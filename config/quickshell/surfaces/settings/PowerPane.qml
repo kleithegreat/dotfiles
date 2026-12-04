@@ -44,20 +44,55 @@ Ui.Scroll {
             title: "Battery"
             visible: Sys.Power.present
 
-            Ui.ListRow {
+            ColumnLayout {
                 Layout.fillWidth: true
-                icon: Sys.Power.icon
-                iconColor: Sys.Power.low ? Theme.critical : Sys.Power.charging ? Theme.positive : Theme.textSecondary
-                title: Sys.Power.percent + "%"
-                subtitle: Sys.Power.full ? "Fully charged" : Sys.Power.charging ? "Charging" : "On battery"
-                interactive: false
+                Layout.margins: Metrics.s3
+                spacing: Metrics.s2
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Metrics.s3
+
+                    Ui.Icon {
+                        name: Sys.Power.icon
+                        size: Metrics.iconXl
+                        color: Sys.Power.low ? Theme.critical : Sys.Power.charging ? Theme.positive : Theme.textSecondary
+                    }
+
+                    Ui.Label {
+                        text: Sys.Power.percent + "%"
+                        role: "title"
+                        font.pixelSize: Theme.sizeTitle + 4
+                        numeric: true
+                    }
+
+                    Ui.Label {
+                        Layout.fillWidth: true
+                        text: Sys.Power.full ? "Fully charged" : Sys.Power.charging ? "Charging" : "On battery"
+                        role: "callout"
+                        color: Theme.textSecondary
+                    }
+
+                    Ui.Label {
+                        text: root.history.average_w ? root.history.average_w.toFixed(1) + " W avg" : ""
+                        role: "caption"
+                        numeric: true
+                        visible: text !== ""
+                    }
+                }
+
+                Ui.Meter {
+                    Layout.fillWidth: true
+                    implicitHeight: 8
+                    fraction: Sys.Power.percent / 100
+                    fill: Sys.Power.low ? Theme.critical : Sys.Power.charging ? Theme.positive : Theme.accent
+                }
             }
         }
 
         Ui.Group {
             title: "Last 24 hours"
             visible: Sys.Power.present && root.levels.length > 0
-            footnote: root.history.average_w ? "Averaging " + root.history.average_w.toFixed(1) + " W on battery." : ""
 
             Ui.Label {
                 Layout.margins: Metrics.s3
@@ -99,36 +134,44 @@ Ui.Scroll {
         Ui.Group {
             title: "App energy"
             visible: Sys.Power.present && root.apps.length > 0
-            footnote: "Estimated from CPU and GPU time on battery, as a share of all battery energy."
 
             Repeater {
                 model: root.apps.length
 
-                Ui.ListRow {
+                ColumnLayout {
                     id: app
-
                     required property int index
                     readonly property var entry: root.apps[app.index]
 
                     Layout.fillWidth: true
-                    title: entry?.name ?? ""
-                    subtitle: (entry?.wh ?? 0).toFixed(1) + " Wh"
-                    interactive: false
+                    spacing: 0
 
-                    RowLayout {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Metrics.s3
+                    Ui.Divider {
+                        inset: Metrics.rowInset
+                        visible: app.index > 0
+                    }
 
-                        Ui.Meter {
-                            fraction: (app.entry?.percent ?? 0) / 100
-                        }
+                    Ui.ListRow {
+                        Layout.fillWidth: true
+                        title: app.entry?.name ?? ""
+                        subtitle: (app.entry?.wh ?? 0).toFixed(1) + " Wh"
+                        interactive: false
 
-                        Ui.Label {
-                            text: Math.round(app.entry?.percent ?? 0) + "%"
-                            role: "caption"
-                            numeric: true
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: Metrics.s8
+                        RowLayout {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Metrics.s3
+
+                            Ui.Meter {
+                                fraction: (app.entry?.percent ?? 0) / 100
+                            }
+
+                            Ui.Label {
+                                text: Math.round(app.entry?.percent ?? 0) + "%"
+                                role: "caption"
+                                numeric: true
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: Metrics.s8
+                            }
                         }
                     }
                 }
@@ -139,32 +182,17 @@ Ui.Scroll {
             title: "Performance"
             visible: Sys.Host.profileSwitching
 
-            Repeater {
-                model: Sys.Power.profiles
+            Ui.Segmented {
+                Layout.fillWidth: true
+                Layout.margins: Metrics.s2
+                fullWidth: true
+                opacity: Sys.Power.switching ? Theme.pendingAlpha : 1
+                options: Sys.Power.profiles.slice().reverse().map(p => ({ label: p.label, value: p.id }))
+                current: Sys.Power.profile
+                onPicked: id => Sys.Power.setProfile(id)
 
-                Ui.ListRow {
-                    id: row
-
-                    required property var modelData
-                    readonly property bool chosen: Sys.Power.profile === row.modelData.id
-
-                    Layout.fillWidth: true
-                    icon: modelData.icon
-                    title: modelData.label
-                    selected: row.chosen
-                    opacity: row.chosen && Sys.Power.switching ? Theme.pendingAlpha : 1
-                    onClicked: Sys.Power.setProfile(row.modelData.id)
-
-                    Behavior on opacity {
-                        Ui.Anim {}
-                    }
-
-                    Ui.Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "circle-check-filled"
-                        color: Theme.accent
-                        visible: row.chosen
-                    }
+                Behavior on opacity {
+                    Ui.Anim {}
                 }
             }
         }
@@ -193,7 +221,6 @@ Ui.Scroll {
         Ui.Group {
             title: "Heater"
             visible: Sys.Host.heater
-            footnote: "Mines Pearl on the GPU and Monero on every core."
 
             Ui.ListRow {
                 Layout.fillWidth: true
