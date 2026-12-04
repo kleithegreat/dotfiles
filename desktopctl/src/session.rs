@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -75,6 +75,23 @@ const SETTLE_POLL: Duration = Duration::from_millis(200);
 /// Where a relaunched app's windows wait, unseen, until they are sorted.
 const PARKING: &str = "special:restoring";
 
+/// An agent session running inside a terminal, resumed on restore.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TerminalSession {
+    Claude(String),
+    Agy(String),
+}
+
+impl TerminalSession {
+    fn resume_command(&self) -> (&'static str, &str) {
+        match self {
+            Self::Claude(id) => ("claude --resume", id),
+            Self::Agy(id) => ("agy --conversation", id),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) struct Window {
     workspace: String,
@@ -85,9 +102,9 @@ pub(crate) struct Window {
     title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cwd: Option<PathBuf>,
-    /// The Claude Code session a terminal was running, resumed in it.
+    /// The agent session a terminal was running, resumed in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    claude_session: Option<String>,
+    session: Option<TerminalSession>,
 }
 
 /// The windows of the running session, tagged with the Hyprland instance they
@@ -166,7 +183,7 @@ pub(crate) fn record() -> Result<Recording> {
                         title: None,
                         cwd: shell
                             .and_then(|shell| fs::read_link(format!("/proc/{shell}/cwd")).ok()),
-                        claude_session: shell.and_then(claude_session),
+                        session: shell.and_then(terminal_session),
                     }
                 }
                 Relaunch::Whole => Window {
@@ -174,7 +191,7 @@ pub(crate) fn record() -> Result<Recording> {
                     class: window.class,
                     title: Some(window.title),
                     cwd: None,
-                    claude_session: None,
+                    session: None,
                 },
             })
         })
@@ -208,31 +225,57 @@ fn children(pid: i64) -> Vec<i64> {
         .collect()
 }
 
-/// The session of a Claude Code process running under the shell. Claude Code
-/// keeps a file per live process; `--continue` would pick the latest session
-/// in the directory, not this one.
-fn claude_session(shell: i64) -> Option<String> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Live {
-        session_id: String,
-    }
+/// The agent session running under the shell. Both Claude Code and Antigravity
+/// CLI keep per-process state for the live conversation (`--continue` would pick
+/// the latest session in the directory, not this one); Antigravity holds an
+/// open fd on `presence/<id>.lock` strictly for the top-level interactive
+/// conversation, unlike `conversations/*.db` which subagents also open.
+fn terminal_session(shell: i64) -> Option<TerminalSession> {
+    let home = paths::home_dir().ok()?;
+    let claude_sessions = home.join(".claude/sessions");
+    let agy_presence = fs::canonicalize(home.join(".gemini/antigravity-cli/presence")).ok();
 
-    let sessions = paths::home_dir().ok()?.join(".claude/sessions");
     let mut visited = HashSet::new();
     let mut queue = VecDeque::from(children(shell));
     while let Some(pid) = queue.pop_front() {
         if !visited.insert(pid) {
             continue;
         }
-        if let Ok(bytes) = fs::read(sessions.join(format!("{pid}.json")))
-            && let Ok(live) = serde_json::from_slice::<Live>(&bytes)
+        if let Some(id) = claude_session(&claude_sessions, pid) {
+            return Some(TerminalSession::Claude(id));
+        }
+        if let Some(presence_dir) = agy_presence.as_deref()
+            && let Some(id) = agy_session(&PathBuf::from(format!("/proc/{pid}/fd")), presence_dir)
         {
-            return Some(live.session_id);
+            return Some(TerminalSession::Agy(id));
         }
         queue.extend(children(pid));
     }
     None
+}
+
+fn claude_session(sessions_dir: &Path, pid: i64) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Live {
+        session_id: String,
+    }
+
+    let bytes = fs::read(sessions_dir.join(format!("{pid}.json"))).ok()?;
+    let live = serde_json::from_slice::<Live>(&bytes).ok()?;
+    Some(live.session_id)
+}
+
+fn agy_session(fd_dir: &Path, presence_dir: &Path) -> Option<String> {
+    fs::read_dir(fd_dir).ok()?.flatten().find_map(|entry| {
+        let target = fs::read_link(entry.path()).ok()?;
+        let id = target
+            .strip_prefix(presence_dir)
+            .ok()?
+            .to_str()?
+            .strip_suffix(".lock")?;
+        (!id.is_empty() && !id.contains('/')).then(|| id.to_owned())
+    })
 }
 
 pub(crate) fn restore(windows: &[Window]) -> Result<()> {
@@ -408,11 +451,9 @@ fn exec_on_workspace(app: &App, window: &Window) -> String {
             shell_single_quote(&cwd.to_string_lossy())
         ));
     }
-    if let Some(session) = &window.claude_session {
-        let script = format!(
-            "claude --resume {}; exec \"$SHELL\"",
-            shell_single_quote(session)
-        );
+    if let Some(session) = &window.session {
+        let (cmd, id) = session.resume_command();
+        let script = format!("{cmd} {}; exec \"$SHELL\"", shell_single_quote(id));
         command.push_str(&format!(
             " --command sh -c {}",
             shell_single_quote(&script)
@@ -504,7 +545,7 @@ mod tests {
             class: "helium".to_owned(),
             title: Some(title.to_owned()),
             cwd: None,
-            claude_session: None,
+            session: None,
         }
     }
 
@@ -612,7 +653,7 @@ mod tests {
             class: "Alacritty".to_owned(),
             title: None,
             cwd: Some(PathBuf::from("/")),
-            claude_session: None,
+            session: None,
         };
         assert_eq!(
             exec_on_workspace(&APPS[0], &window),
@@ -625,17 +666,76 @@ mod tests {
     }
 
     #[test]
-    fn exec_resumes_a_claude_session_then_leaves_a_shell() {
-        let window = Window {
+    fn exec_resumes_terminal_sessions_then_leaves_a_shell() {
+        let claude = Window {
             workspace: "2".to_owned(),
             class: "Alacritty".to_owned(),
             title: None,
             cwd: None,
-            claude_session: Some("7e95341c".to_owned()),
+            session: Some(TerminalSession::Claude("7e95341c".to_owned())),
         };
         assert_eq!(
-            exec_on_workspace(&APPS[0], &window),
+            exec_on_workspace(&APPS[0], &claude),
             r#"hl.exec_cmd("alacritty --command sh -c 'claude --resume '\\''7e95341c'\\''; exec \"$SHELL\"'", { workspace = "2 silent" })"#
         );
+
+        let agy = Window {
+            workspace: "3".to_owned(),
+            class: "Alacritty".to_owned(),
+            title: None,
+            cwd: None,
+            session: Some(TerminalSession::Agy(
+                "6edf19c6-494d-436c-bd89-eeafa75608c3".to_owned(),
+            )),
+        };
+        assert_eq!(
+            exec_on_workspace(&APPS[0], &agy),
+            r#"hl.exec_cmd("alacritty --command sh -c 'agy --conversation '\\''6edf19c6-494d-436c-bd89-eeafa75608c3'\\''; exec \"$SHELL\"'", { workspace = "3 silent" })"#
+        );
+    }
+
+    #[test]
+    fn agy_session_reads_presence_lock_and_ignores_other_fds() {
+        use crate::test_support::TempDir;
+        use std::os::unix::fs::symlink;
+
+        let dir = TempDir::new("desktopctl-agy-session").expect("temp dir");
+        let presence = dir.path().join("presence");
+        let fd = dir.path().join("fd");
+        fs::create_dir_all(&presence).expect("create presence");
+        fs::create_dir_all(&fd).expect("create fd");
+
+        symlink(
+            dir.path().join("conversations/deadbeef.db"),
+            fd.join("1"),
+        )
+        .expect("symlink db");
+        symlink(presence.join(".lock"), fd.join("2")).expect("symlink empty lock");
+        symlink(presence.join("sub/foo.lock"), fd.join("3")).expect("symlink nested lock");
+        symlink(presence.join("foo.lock (deleted)"), fd.join("4")).expect("symlink deleted lock");
+
+        assert_eq!(agy_session(&fd, &presence), None);
+
+        let id = "6edf19c6-494d-436c-bd89-eeafa75608c3";
+        symlink(presence.join(format!("{id}.lock")), fd.join("5")).expect("symlink active lock");
+
+        assert_eq!(agy_session(&fd, &presence), Some(id.to_owned()));
+    }
+
+    #[test]
+    fn claude_session_reads_valid_pid_json() {
+        use crate::test_support::TempDir;
+
+        let dir = TempDir::new("desktopctl-claude-session").expect("temp dir");
+        let sessions = dir.path();
+
+        assert_eq!(claude_session(sessions, 99), None);
+
+        fs::write(sessions.join("100.json"), "not json").expect("write invalid json");
+        assert_eq!(claude_session(sessions, 100), None);
+
+        fs::write(sessions.join("101.json"), r#"{"sessionId":"7e95341c"}"#)
+            .expect("write valid json");
+        assert_eq!(claude_session(sessions, 101), Some("7e95341c".to_owned()));
     }
 }
