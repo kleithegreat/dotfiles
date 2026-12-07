@@ -1,30 +1,42 @@
 vim.g.mapleader = " "
+vim.g.maplocalleader = " "
 
-vim.o.number = true
-vim.o.relativenumber = true
-vim.o.signcolumn = "yes"
-vim.o.showmode = false
-vim.o.wrap = false
-vim.o.linebreak = true
-vim.o.breakindent = true
-vim.o.scrolloff = 4
-vim.o.splitbelow = true
-vim.o.splitright = true
-vim.o.winborder = "rounded"
-vim.o.ignorecase = true
-vim.o.smartcase = true
-vim.o.expandtab = true
-vim.o.shiftwidth = 4
-vim.o.tabstop = 4
-vim.o.clipboard = "unnamedplus"
-vim.o.undofile = true
-vim.o.confirm = true
-vim.o.updatetime = 250
-vim.o.timeoutlen = 300
-vim.o.spelllang = "en_us"
+vim.g.loaded_netrw = 1
+vim.g.loaded_netrwPlugin = 1
+
+local opt = vim.opt
+opt.number = true
+opt.relativenumber = true
+opt.signcolumn = "yes"
+opt.showmode = false
+opt.termguicolors = true
+opt.wrap = false
+opt.linebreak = true
+opt.breakindent = true
+opt.scrolloff = 4
+opt.splitbelow = true
+opt.splitright = true
+opt.winborder = "rounded"
+opt.shiftwidth = 4
+opt.tabstop = 4
+opt.expandtab = true
+opt.smartindent = true
+opt.autoindent = true
+opt.ignorecase = true
+opt.smartcase = true
+opt.clipboard = "unnamedplus"
+opt.undofile = true
+opt.confirm = true
+opt.updatetime = 250
+opt.timeoutlen = 300
+opt.spell = false
+opt.spelllang = "en_us"
 
 vim.g.tex_flavor = "latex"
-vim.filetype.add({ extension = { bend = "bend" } })
+vim.filetype.add({
+  extension = { bend = "bend" },
+  pattern = { [".*/hypr/.*%.conf"] = "hyprlang" },
+})
 
 vim.cmd.colorscheme("desktopctl")
 if vim.g.neovide then
@@ -33,40 +45,39 @@ end
 
 vim.diagnostic.config({ severity_sort = true, virtual_text = true })
 
-vim.keymap.set("t", "<Esc><Esc>", [[<C-\><C-n>]], { desc = "Leave terminal mode" })
+local function map(mode, lhs, rhs, desc, extra)
+  vim.keymap.set(mode, lhs, rhs, vim.tbl_extend("force", { silent = true, desc = desc }, extra or {}))
+end
+
+map("n", "<Tab>", "<cmd>bnext<cr>", "Next buffer")
+map("n", "<S-Tab>", "<cmd>bprevious<cr>", "Previous buffer")
+map("n", "<leader>bd", "<cmd>bdelete<cr>", "Delete buffer")
+map("n", "<leader>b", "<cmd>buffers<cr>:buffer ", "Switch buffer", { silent = false })
+
+map("n", "<leader>sv", "<cmd>vsplit<cr>", "Vertical split")
+map("n", "<leader>sh", "<cmd>split<cr>", "Horizontal split")
+
+map("n", "<C-Up>", "<cmd>resize +2<cr>", "Increase window height")
+map("n", "<C-Down>", "<cmd>resize -2<cr>", "Decrease window height")
+map("n", "<C-Left>", "<cmd>vertical resize -2<cr>", "Decrease window width")
+map("n", "<C-Right>", "<cmd>vertical resize +2<cr>", "Increase window width")
+
+map("t", "<Esc>", [[<C-\><C-n>]], "Exit terminal mode")
 
 local group = vim.api.nvim_create_augroup("init", {})
+local tex_filetypes = { tex = true, plaintex = true, latex = true }
 
 vim.api.nvim_create_autocmd("FileType", {
   group = group,
   desc = "Start treesitter where a parser exists",
   callback = function(args)
-    local lang = vim.treesitter.language.get_lang(args.match)
-    if lang and vim.treesitter.language.add(lang) then
-      vim.treesitter.start(args.buf, lang)
+    if tex_filetypes[args.match] then
+      return
     end
-  end,
-})
-
-vim.api.nvim_create_autocmd("FileType", {
-  group = group,
-  pattern = { "markdown", "tex", "text", "gitcommit" },
-  desc = "Soft-wrap and spellcheck prose",
-  callback = function()
-    vim.opt_local.wrap = true
-    vim.opt_local.spell = true
-  end,
-})
-
-vim.api.nvim_create_autocmd({ "InsertLeave", "FocusLost" }, {
-  group = group,
-  desc = "Auto-save",
-  callback = function(args)
-    local bo = vim.bo[args.buf]
-    if bo.buftype == "" and bo.modified and not bo.readonly and vim.api.nvim_buf_get_name(args.buf) ~= "" then
-      vim.api.nvim_buf_call(args.buf, function()
-        pcall(vim.cmd, "silent update")
-      end)
+    local lang = vim.treesitter.language.get_lang(args.match)
+    if lang and pcall(vim.treesitter.language.add, lang) then
+      vim.treesitter.start(args.buf, lang)
+      vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
     end
   end,
 })
@@ -78,3 +89,5 @@ vim.api.nvim_create_autocmd("TextYankPost", {
     vim.hl.on_yank()
   end,
 })
+
+require("lz.n").load("plugins")

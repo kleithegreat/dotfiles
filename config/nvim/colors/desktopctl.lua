@@ -1,14 +1,6 @@
 -- Role -> colour mapping over `desktopctl theme`'s palette, in step with the gtksourceview target.
-local ok, theme
-local override = vim.env.DESKTOPCTL_NVIM_COLORS
-if override and override ~= "" then
-  ok, theme = pcall(dofile, override)
-end
-if not ok or type(theme) ~= "table" or type(theme.colors) ~= "table" then
-  package.loaded["theme-colors"] = nil
-  ok, theme = pcall(require, "theme-colors")
-end
-if not ok or type(theme) ~= "table" or type(theme.colors) ~= "table" then
+local theme = require("desktopctl_theme").load()
+if not theme then
   return
 end
 local c = theme.colors
@@ -167,13 +159,61 @@ local groups = {
   LspSignatureActiveParameter = { fg = c.accent, bold = true },
 
   BlinkCmpLabelMatch = { fg = c.accent, bold = true },
-  MiniPickMatchRanges = { fg = c.orange, bold = true },
-  MiniStatuslineModeNormal = { fg = c.bg, bg = c.accent, bold = true },
-  MiniStatuslineModeInsert = { fg = c.bg, bg = c.green, bold = true },
-  MiniStatuslineModeVisual = { fg = c.bg, bg = c.purple, bold = true },
-  MiniStatuslineModeReplace = { fg = c.bg, bg = c.red, bold = true },
-  MiniStatuslineModeCommand = { fg = c.bg, bg = c.yellow, bold = true },
-  MiniStatuslineModeOther = { fg = c.bg, bg = c.cyan, bold = true },
+
+  GitSignsAdd = { fg = c.green },
+  GitSignsChange = { fg = c.yellow },
+  GitSignsDelete = { fg = c.red },
+  GitSignsCurrentLineBlame = { fg = c.fg_faint, italic = true },
+
+  TelescopeNormal = { fg = c.fg, bg = c.bg_dim },
+  TelescopeBorder = { fg = c.bg3, bg = c.bg_dim },
+  TelescopeTitle = { fg = c.bg, bg = c.accent, bold = true },
+  TelescopePromptNormal = { fg = c.fg, bg = c.bg1 },
+  TelescopePromptBorder = { fg = c.bg1, bg = c.bg1 },
+  TelescopePromptPrefix = { fg = c.accent, bg = c.bg1 },
+  TelescopeSelection = { fg = c.fg, bg = c.bg2, bold = true },
+  TelescopeMatching = { fg = c.orange, bold = true },
+
+  NvimTreeNormal = { fg = c.fg, bg = c.bg_dim },
+  NvimTreeWinSeparator = { fg = c.bg2, bg = c.bg_dim },
+  NvimTreeCursorLine = { bg = c.bg1 },
+  NvimTreeRootFolder = { fg = c.accent, bold = true },
+  NvimTreeFolderIcon = { fg = c.blue },
+  NvimTreeFolderName = { fg = c.blue },
+  NvimTreeOpenedFolderName = { fg = c.blue, bold = true },
+  NvimTreeSpecialFile = { fg = c.purple },
+  NvimTreeIndentMarker = { fg = c.bg3 },
+  NvimTreeGitNewIcon = { fg = c.green },
+  NvimTreeGitDirtyIcon = { fg = c.yellow },
+  NvimTreeGitDeletedIcon = { fg = c.red },
+
+  IblIndent = { fg = c.bg1 },
+  IblScope = { fg = c.bg3 },
+
+  DashboardHeader = { fg = c.accent },
+  DashboardIcon = { fg = c.purple },
+  DashboardDesc = { fg = c.fg },
+  DashboardKey = { fg = c.orange },
+  DashboardShortCut = { fg = c.cyan },
+  DashboardFooter = { fg = c.fg3 },
+
+  CopilotSuggestion = { fg = c.fg_faint, italic = true },
+  CopilotAnnotation = { fg = c.fg4 },
+
+  MultiCursorCursor = { reverse = true },
+  MultiCursorVisual = { link = "Visual" },
+  MultiCursorSign = { link = "SignColumn" },
+  MultiCursorMatchPreview = { link = "Search" },
+  MultiCursorDisabledCursor = { reverse = true },
+  MultiCursorDisabledVisual = { link = "Visual" },
+  MultiCursorDisabledSign = { link = "SignColumn" },
+
+  WhichKey = { fg = c.accent, bold = true },
+  WhichKeyGroup = { fg = c.blue },
+  WhichKeyDesc = { fg = c.fg },
+  WhichKeySeparator = { fg = c.fg4 },
+  WhichKeyNormal = { bg = c.bg_dim },
+  WhichKeyBorder = { fg = c.bg3, bg = c.bg_dim },
 }
 
 for group, spec in pairs(groups) do

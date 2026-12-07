@@ -14,10 +14,9 @@
 - `pkgs/tree-sitter-bend2` mirrors the parser in `bend2/bend.ts` of the Bend
   release its `version` names, glue and column rules included, rather than
   approximating the syntax. A Bend bump re-checks it against that release.
-- Neovim's plugins, tree-sitter grammars and language servers all come from
-  `home/neovim.nix`; nothing is fetched or compiled at runtime. The Lua config
-  leans on Neovim's defaults (`gr*` LSP maps, `[d`/`]d`, `an`/`in`) and adds a
-  plugin only where the built-in falls short.
+- Neovim's plugins, tree-sitter grammars, language servers, and formatters all
+  come from `home/neovim.nix` (with optional plugins lazy-loaded via `lz.n`);
+  nothing is fetched or compiled at runtime.
 
 ## Quirks
 
