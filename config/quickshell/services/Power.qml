@@ -82,8 +82,8 @@ QtObject {
 
     // ── Charge limit (Dell smbios) ─────────────────────────────────────────
 
-    readonly property int chargeFloor: 75
-    readonly property int chargeCeiling: 80
+    readonly property int chargeFloor: 80
+    readonly property int chargeCeiling: 85
 
     // custom · adaptive · standard · express · primarily_ac · unknown
     property string chargeMode: "unknown"
