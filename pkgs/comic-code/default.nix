@@ -31,20 +31,35 @@ for name in [
     "Comic Code Ligatures Bold Italic.otf",
 ]:
     f = fontforge.open(os.path.join(src_dir, name))
-    # 950/-250 keeps OS/2.typo's 1.20 * UPM height without FreeType rounding ceil(asc)-floor(desc) to 19 px in Alacritty at 11 pt.
-    f.hhea_ascent = 950
+    old_w, new_w = 620, 650
+    dx = (new_w - old_w) / 2.0
+    sx = new_w / old_w
+    for g in f.glyphs():
+        if g.width <= 0:
+            continue
+        if (0x2500 <= g.unicode <= 0x259F) or any(tok in g.glyphname for tok in (".ini", ".med", ".fin")):
+            g.transform((sx, 0, 0, 1.0, 0, 0))
+        elif "_" in g.glyphname or g.glyphname == "slash.left":
+            if g.glyphname.count("_") == 2:
+                g.transform((1.0, 0, 0, 1.0, -dx, 0))
+        else:
+            g.transform((1.0, 0, 0, 1.0, dx, 0))
+        g.width = new_w
+
+    # 1000/-270 (1.27 * UPM) keeps ceil(asc)-floor(desc) == round(tot) == 19 px at 11 pt while widening horizontal advance to 650.
+    f.hhea_ascent = 1000
     f.hhea_ascent_add = 0
-    f.hhea_descent = -250
+    f.hhea_descent = -270
     f.hhea_descent_add = 0
     f.hhea_linegap = 0
-    f.os2_typoascent = 950
+    f.os2_typoascent = 1000
     f.os2_typoascent_add = 0
-    f.os2_typodescent = -250
+    f.os2_typodescent = -270
     f.os2_typodescent_add = 0
     f.os2_typolinegap = 0
-    f.os2_winascent = 950
+    f.os2_winascent = 1000
     f.os2_winascent_add = 0
-    f.os2_windescent = 250
+    f.os2_windescent = 270
     f.os2_windescent_add = 0
     f.os2_use_typo_metrics = True
     f.generate(os.path.join(out_dir, name.replace(".otf", ".ttf")))

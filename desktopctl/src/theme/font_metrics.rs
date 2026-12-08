@@ -19,10 +19,11 @@ pub enum FontUnit {
     Pixels,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MonoFontMetrics {
     pub scale: f64,
     pub pixel_grid_ppem: Option<u16>,
+    pub bitmap_strikes: Vec<u16>,
 }
 
 impl Default for MonoFontMetrics {
@@ -30,6 +31,7 @@ impl Default for MonoFontMetrics {
         Self {
             scale: 1.0,
             pixel_grid_ppem: None,
+            bitmap_strikes: Vec::new(),
         }
     }
 }
@@ -40,6 +42,7 @@ impl MonoFontMetrics {
         Self {
             scale,
             pixel_grid_ppem: None,
+            bitmap_strikes: Vec::new(),
         }
     }
 }
@@ -341,6 +344,40 @@ pub fn pixel_grid_ppem(data: &[u8]) -> Option<u16> {
     }
 }
 
+pub fn eblc_bitmap_strikes(data: &[u8]) -> Vec<u16> {
+    let Some(sfnt) = Sfnt::parse(data) else {
+        return Vec::new();
+    };
+    let Some(eblc) = sfnt.table(b"EBLC") else {
+        return Vec::new();
+    };
+    if eblc.len() < 8 || be_u16(eblc, 0) != Some(2) || be_u16(eblc, 2) != Some(0) {
+        return Vec::new();
+    }
+    let Some(num_sizes) = be_u32(eblc, 4).and_then(|n| usize::try_from(n).ok()) else {
+        return Vec::new();
+    };
+    let Some(table_end) = num_sizes.checked_mul(48).and_then(|n| n.checked_add(8)) else {
+        return Vec::new();
+    };
+    if eblc.len() < table_end {
+        return Vec::new();
+    }
+
+    let mut strikes = Vec::with_capacity(num_sizes);
+    for index in 0..num_sizes {
+        let rec = 8 + index * 48;
+        let ppem_x = eblc[rec + 44];
+        let ppem_y = eblc[rec + 45];
+        if ppem_x > 0 && ppem_x == ppem_y {
+            strikes.push(u16::from(ppem_x));
+        }
+    }
+    strikes.sort_unstable();
+    strikes.dedup();
+    strikes
+}
+
 pub fn scale_from_x_height_ratio(ratio: f64) -> f64 {
     if ratio.is_finite() && ratio > 0.0 {
         (REFERENCE_X_HEIGHT_RATIO / ratio).clamp(MIN_SCALE, MAX_SCALE)
@@ -362,14 +399,14 @@ pub fn mono_font_metrics(family: &str) -> MonoFontMetrics {
 
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock()
-        && let Some(&metrics) = guard.get(trimmed)
+        && let Some(metrics) = guard.get(trimmed)
     {
-        return metrics;
+        return metrics.clone();
     }
 
     let metrics = compute_mono_font_metrics(trimmed);
     if let Ok(mut guard) = cache.lock() {
-        guard.insert(trimmed.to_owned(), metrics);
+        guard.insert(trimmed.to_owned(), metrics.clone());
     }
     metrics
 }
@@ -405,17 +442,24 @@ fn compute_mono_font_metrics(trimmed: &str) -> MonoFontMetrics {
     MonoFontMetrics {
         scale: x_height_ratio(&bytes).map_or(1.0, scale_from_x_height_ratio),
         pixel_grid_ppem: pixel_grid_ppem(&bytes),
+        bitmap_strikes: eblc_bitmap_strikes(&bytes),
     }
 }
 
-pub fn scale_font_size(base: i64, metrics: MonoFontMetrics, unit: FontUnit) -> f64 {
+pub fn scale_font_size(base: i64, metrics: &MonoFontMetrics, unit: FontUnit) -> f64 {
     if let Some(grid) = metrics.pixel_grid_ppem {
         let desired_px = match unit {
             FontUnit::Points => base as f64 * metrics.scale * (96.0 / 72.0),
             FontUnit::Pixels => base as f64 * metrics.scale,
         };
         let grid_f = f64::from(grid);
-        let snapped_px = (desired_px / grid_f).round().max(1.0) * grid_f;
+        let mut snapped_px = (desired_px / grid_f).round().max(1.0) * grid_f;
+        for &strike in &metrics.bitmap_strikes {
+            let strike_f = f64::from(strike);
+            if (strike_f - desired_px).abs() < (snapped_px - desired_px).abs() {
+                snapped_px = strike_f;
+            }
+        }
         match unit {
             FontUnit::Points => (snapped_px * (72.0 / 96.0) * 100.0).round() / 100.0,
             FontUnit::Pixels => snapped_px,
@@ -623,40 +667,93 @@ mod tests {
         assert_eq!(pixel_grid_ppem(&otf), None);
     }
 
+    fn synthetic_eblc(major: u16, minor: u16, sizes: &[(u8, u8)]) -> Vec<u8> {
+        let mut eblc = vec![0u8; 8 + sizes.len() * 48];
+        eblc[0..2].copy_from_slice(&major.to_be_bytes());
+        eblc[2..4].copy_from_slice(&minor.to_be_bytes());
+        eblc[4..8].copy_from_slice(&(sizes.len() as u32).to_be_bytes());
+        for (index, &(px, py)) in sizes.iter().enumerate() {
+            let rec = 8 + index * 48;
+            eblc[rec + 44] = px;
+            eblc[rec + 45] = py;
+        }
+        build_sfnt(b"\x00\x01\x00\x00", &[(b"EBLC", eblc)])
+    }
+
+    #[test]
+    fn eblc_bitmap_strikes_parses_square_strikes_and_rejects_malformed() {
+        let sfnt = synthetic_eblc(2, 0, &[(26, 26), (13, 13), (17, 17), (13, 13), (16, 18), (0, 0)]);
+        assert_eq!(eblc_bitmap_strikes(&sfnt), vec![13, 17, 26]);
+
+        assert!(eblc_bitmap_strikes(&synthetic_eblc(1, 0, &[(13, 13)])).is_empty());
+        let mut truncated = synthetic_eblc(2, 0, &[(13, 13)]);
+        truncated.pop();
+        assert!(eblc_bitmap_strikes(&truncated).is_empty());
+        assert!(eblc_bitmap_strikes(&synthetic_font(b"OTTO", 1000, 3, 550)).is_empty());
+    }
+
     #[test]
     fn scaling_and_formatting_match_expected_precision() {
         assert_eq!(
-            scale_font_size(11, MonoFontMetrics::default(), FontUnit::Points),
+            scale_font_size(11, &MonoFontMetrics::default(), FontUnit::Points),
             11.0
         );
         assert_eq!(format_font_size(11.0), "11");
         assert_eq!(json_font_size(11.0), serde_json::json!(11));
 
         let tx02_metrics = MonoFontMetrics::scaled(scale_from_x_height_ratio(0.518));
-        let tx02_size = scale_font_size(11, tx02_metrics, FontUnit::Points);
+        let tx02_size = scale_font_size(11, &tx02_metrics, FontUnit::Points);
         assert_eq!(tx02_size, 11.7);
         assert_eq!(format_font_size(tx02_size), "11.7");
         assert_eq!(json_font_size(tx02_size), serde_json::json!(11.7));
 
-        let cozette_metrics = MonoFontMetrics {
+        let cozette_grid_only = MonoFontMetrics {
             scale: scale_from_x_height_ratio(945.0 / 2048.0),
             pixel_grid_ppem: Some(13),
+            bitmap_strikes: Vec::new(),
         };
-        let coz_11_pt = scale_font_size(11, cozette_metrics, FontUnit::Points);
+        let coz_11_pt = scale_font_size(11, &cozette_grid_only, FontUnit::Points);
         assert_eq!(coz_11_pt, 9.75);
         assert_eq!(format_font_size(coz_11_pt), "9.75");
 
-        let coz_13_pt = scale_font_size(13, cozette_metrics, FontUnit::Points);
+        let coz_13_pt = scale_font_size(13, &cozette_grid_only, FontUnit::Points);
         assert_eq!(coz_13_pt, 19.5);
         assert_eq!(format_font_size(coz_13_pt), "19.5");
 
-        assert_eq!(scale_font_size(14, cozette_metrics, FontUnit::Pixels), 13.0);
-        assert_eq!(scale_font_size(12, cozette_metrics, FontUnit::Pixels), 13.0);
-        assert_eq!(scale_font_size(17, cozette_metrics, FontUnit::Pixels), 26.0);
+        assert_eq!(scale_font_size(14, &cozette_grid_only, FontUnit::Pixels), 13.0);
+        assert_eq!(scale_font_size(12, &cozette_grid_only, FontUnit::Pixels), 13.0);
+        assert_eq!(scale_font_size(17, &cozette_grid_only, FontUnit::Pixels), 26.0);
+
+        let cozette_with_strikes = MonoFontMetrics {
+            scale: scale_from_x_height_ratio(945.0 / 2048.0),
+            pixel_grid_ppem: Some(13),
+            bitmap_strikes: (13..=39).collect(),
+        };
+        assert_eq!(scale_font_size(10, &cozette_with_strikes, FontUnit::Points), 12.0);
+        assert_eq!(scale_font_size(11, &cozette_with_strikes, FontUnit::Points), 12.75);
+        assert_eq!(scale_font_size(12, &cozette_with_strikes, FontUnit::Points), 14.25);
+        assert_eq!(scale_font_size(13, &cozette_with_strikes, FontUnit::Points), 15.75);
+        assert_eq!(scale_font_size(14, &cozette_with_strikes, FontUnit::Points), 16.5);
+        assert_eq!(scale_font_size(15, &cozette_with_strikes, FontUnit::Points), 18.0);
+        assert_eq!(scale_font_size(16, &cozette_with_strikes, FontUnit::Points), 18.75);
+        assert_eq!(scale_font_size(12, &cozette_with_strikes, FontUnit::Pixels), 14.0);
+        assert_eq!(scale_font_size(14, &cozette_with_strikes, FontUnit::Pixels), 17.0);
+        assert_eq!(scale_font_size(17, &cozette_with_strikes, FontUnit::Pixels), 20.0);
+        // Above the embedded strike range, falls back to integer multiples of the native 13 px grid.
+        assert_eq!(scale_font_size(30, &cozette_with_strikes, FontUnit::Points), 39.0);
+
+        // Non-pixel fonts ignore any EBLC strikes.
+        let non_pixel_with_strikes = MonoFontMetrics {
+            scale: scale_from_x_height_ratio(0.518),
+            pixel_grid_ppem: None,
+            bitmap_strikes: vec![13, 17, 26],
+        };
+        assert_eq!(scale_font_size(11, &non_pixel_with_strikes, FontUnit::Points), 11.7);
+
         assert_eq!(json_font_size(13.0), serde_json::json!(13));
 
         assert_eq!(
-            scale_font_size(-3, MonoFontMetrics::default(), FontUnit::Points),
+            scale_font_size(-3, &MonoFontMetrics::default(), FontUnit::Points),
             1.0
         );
         assert_eq!(scale_from_x_height_ratio(0.0), 1.0);

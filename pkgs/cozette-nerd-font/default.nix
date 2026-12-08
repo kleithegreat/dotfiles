@@ -77,27 +77,7 @@ PY
     printf '%s\0' prep/*.ttf | xargs --null --max-procs="$NIX_BUILD_CORES" --max-args=1 nerd-font-patcher --complete --no-progressbars --quiet --outputdir patched
     printf '%s\0' prep/*.ttf | xargs --null --max-procs="$NIX_BUILD_CORES" --max-args=1 nerd-font-patcher --complete --mono --no-progressbars --quiet --outputdir patched
 
-    python3 - <<'PY'
-import glob
-from fontTools.ttLib import TTFont, newTable
-from fontTools.ttLib.tables import ttProgram
-
-# nerd-font-patcher leaves a single hinted .notdef + cvt and gasp = 2, marking the font hinted while ASCII stays unhinted.
-for path in sorted(glob.glob("patched/*.ttf")):
-    tt = TTFont(path)
-    for table in ("cvt ", "fpgm", "prep"):
-        if table in tt:
-            del tt[table]
-    for glyph_name in tt["glyf"].keys():
-        glyph = tt["glyf"][glyph_name]
-        if hasattr(glyph, "program"):
-            glyph.program = ttProgram.Program()
-    if "gasp" not in tt:
-        tt["gasp"] = newTable("gasp")
-        tt["gasp"].version = 1
-    tt["gasp"].gaspRange = {65535: 15}
-    tt.save(path)
-PY
+    python3 ${./patch.py} prep/CozetteVector-Regular.ttf patched
 
     runHook postBuild
   '';

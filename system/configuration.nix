@@ -312,13 +312,16 @@ in
         <string>SF Pro Text</string>
       </edit>
     </match>
-    <!-- Cozette is a pixel font: drop RGB subpixel filtering so 1px strokes stay monochrome-sharp. -->
+    <!-- Cozette is a pixel font: use its 1-bit EBDT strikes and drop RGB subpixel filtering so 1px strokes stay monochrome-sharp. -->
     <match target="font">
       <test name="family" compare="contains">
         <string>CozetteVector Nerd Font</string>
       </test>
       <edit name="rgba" mode="assign">
         <const>none</const>
+      </edit>
+      <edit name="embeddedbitmap" mode="assign">
+        <bool>true</bool>
       </edit>
     </match>
   </fontconfig>

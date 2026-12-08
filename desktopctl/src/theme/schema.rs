@@ -620,7 +620,8 @@ impl ThemeState {
                 .into());
             }
         };
-        let metrics = self.mono_font_metrics.unwrap_or_default();
+        let default_metrics = crate::theme::font_metrics::MonoFontMetrics::default();
+        let metrics = self.mono_font_metrics.as_ref().unwrap_or(&default_metrics);
         Ok(crate::theme::font_metrics::scale_font_size(
             self.mono_font_size + offset,
             metrics,

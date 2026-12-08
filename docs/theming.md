@@ -85,9 +85,9 @@
 - Every monospace family renders at the same apparent size without moving user
   offsets: `desktopctl` scales `mono_font_size` (plus per-app offsets) by the
   active face's x-height (`OS/2.sxHeight / head.unitsPerEm`) against JetBrains
-  Mono (`0.55`). Vectorized pixel fonts snap to integer multiples of their
-  native pixel grid (`9.75 pt` / `13 px`, `19.5 pt` / `26 px`) instead of
-  scaling continuously to fractional pixels.
+  Mono (`0.55`). Vectorized pixel fonts snap to their embedded `EBLC` bitmap
+  strikes when present, or integer multiples of their native pixel grid
+  otherwise, instead of scaling continuously to fractional pixels.
 
 ## Quirks
 
@@ -170,9 +170,9 @@ until Zed restarts.
 The terminal needs the `... Nerd Font Mono` family first or glyphs are boxes.
 
 ### Patched monospace fonts carry upstream table defects that look like rendering bugs
-- `pkgs.cozette`: `Cozette` ships bitmap strikes with foundry suffixes (`Cozette [PfEd]`) in `Qt.fontFamilies()`, while `CozetteVector` separates Bold (`1102` vs `945` units wide) and `nerd-font-patcher` leaves `.notdef` bytecode + `gasp = 2` (flipping `fonthashint` on while ASCII stays unhinted). `pkgs/cozette-nerd-font` normalizes metrics in FontForge without setting `f.ascent`/`f.descent` (which rescale `f.em`), strips hint tables/programs, sets `gasp = 15`, and relies on `rgba=none` in `system/configuration.nix` to prevent RGB fringes on 1 px stems.
+- `pkgs.cozette`: `Cozette` ships bitmap strikes with foundry suffixes (`Cozette [PfEd]`) in `Qt.fontFamilies()`, while `CozetteVector` separates Bold (`1102` vs `945` units wide) and `nerd-font-patcher` leaves `.notdef` bytecode + `gasp = 2` (flipping `fonthashint` on while ASCII stays unhinted). `pkgs/cozette-nerd-font` normalizes metrics in FontForge without setting `f.ascent`/`f.descent` (which rescale `f.em`), strips hint tables/programs, sets `gasp = 15`, embeds 1-bit `EBLC`/`EBDT` strikes across `13..=39 px` (skipping empty glyphs so `swash` does not panic and keeping `0x2500..0x259F` box/block glyphs vector), and relies on `rgba=none` + `embeddedbitmap=true` in `system/configuration.nix` to keep strokes monochrome-sharp.
 - Raw `TX-02` faces share `fullname = "TX-02"` (collapsing all weights into `Regular`), clear `head.flags` bit 1 (causing FontForge to double `lsb`), and leave `BlueValues` unsorted with zero CFF hints (`pkgs/tx-02`).
-- Raw `Comic Code Ligatures` mixes `OS/2.typo` (`1.20 * UPM`) with taller `hhea`/`win` metrics (`1.467 * UPM`), which `nerd-font-patcher` copies across all tables, and softens under CFF stem darkening (`pkgs/comic-code`).
+- Raw `Comic Code Ligatures` mixes `OS/2.typo` (`1.20 * UPM`) with taller `hhea`/`win` metrics (`1.467 * UPM`), which `nerd-font-patcher` copies across all tables, and softens under CFF stem darkening (`pkgs/comic-code`); the package sets `1000/-270` (`1.27 * UPM`, `19 px` exact Powerline cap alignment at 11 pt) and widens advance to `650` (shifting regular glyphs `+15`, scaling box/piece ligatures `650/620`, re-centering 3-cell ligatures `-15`).
 
 ### Vicinae needs both appearance slots and a full restart
 `vicinae theme set` exits 0 but persists to the store-owned `settings.json`,
