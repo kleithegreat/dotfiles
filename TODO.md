@@ -19,10 +19,6 @@ Open issues and pending validations. Delete entries when resolved.
       confirm that choice survives a relogin, and that a *different* unknown
       monitor still auto-selects. Drag a display in the arrangement canvas and
       check the edge snap and the countdown's revert with two outputs.
-- [ ] macOS VM on the desktop host, after the move to upstream's
-      `apple-gfx-pci` and its option ROM (`docs/macos-vm.md`): boot a guest to
-      a rendered desktop on the device, then the Tahoe install, then
-      `--console`.
 - [ ] Laptop power-saver on battery (`docs/laptop-power.md`): compare idle
       package power and battery draw against the old `e-core-only` (before
       56c2f99); if lavd loses clearly, that is the case for bringing it back.

@@ -43,9 +43,7 @@ final: prev: {
   lmstudio = final.callPackage ../pkgs/lmstudio {
     upstreamLmstudio = prev.lmstudio;
   };
-  macos-vm = final.callPackage ../pkgs/macos-vm { };
   neuwaita = final.callPackage ../pkgs/neuwaita { };
-  qemu-reims-vgpu = final.callPackage ../pkgs/qemu-reims-vgpu { };
   srbminer = final.callPackage ../pkgs/srbminer { };
   # kdePackages.sddm wraps this scope's sddm; the patch keeps a greeter after TerminateSession (docs/hyprland.md).
   qt6Packages = prev.qt6Packages.overrideScope (qfinal: qprev: {
@@ -53,7 +51,6 @@ final: prev: {
       patches = (old.patches or [ ]) ++ [ ../patches/sddm/sddm-helper-signal-is-not-auth-error.patch ];
     });
   });
-  reims-vgpu = final.callPackage ../pkgs/reims-vgpu { };
   sddm-theme = final.callPackage ../pkgs/sddm-theme { };
   sf-pro = final.callPackage ../pkgs/sf-pro { };
   snappy-switcher = final.callPackage ../pkgs/snappy-switcher { };

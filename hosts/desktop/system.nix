@@ -189,5 +189,5 @@ in
     "ipv4.route-metric" = 700;
   };
 
-  environment.systemPackages = [ pkgs.ctx pkgs.macos-vm ];
+  environment.systemPackages = [ pkgs.ctx ];
 }
