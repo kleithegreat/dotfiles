@@ -11,6 +11,11 @@ Ui.Pane {
     readonly property int currentCursorSize: Sys.Appearance.value("cursor_size", 24)
     readonly property string currentIcons: Sys.Appearance.value("icon_theme", "")
 
+    Component.onCompleted: {
+        Sys.Appearance.ensureCursors();
+        Sys.Appearance.ensureIcons();
+    }
+
     function formatThemeName(name) {
         return String(name || "")
             .replace(/-Linux$/i, "")

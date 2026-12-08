@@ -8,6 +8,8 @@ Ui.Pane {
     id: root
 
     readonly property string current: Sys.Appearance.value("wallpaper", "")
+
+    Component.onCompleted: Sys.Appearance.ensureWallpapers(true)
     readonly property var currentEntry: {
         for (let i = 0; i < Sys.Appearance.wallpapers.length; i++) {
             if (Sys.Appearance.wallpapers[i].path === current)

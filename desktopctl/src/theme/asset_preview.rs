@@ -76,9 +76,15 @@ fn icon_search_dirs() -> Vec<PathBuf> {
         candidates.insert(1.min(candidates.len()), home.join(".icons"));
     }
 
+    let mut seen = HashSet::new();
     candidates
         .into_iter()
-        .filter(|dir| dir.is_dir())
+        .filter(|dir| {
+            let Ok(canonical) = fs::canonicalize(dir) else {
+                return false;
+            };
+            canonical.is_dir() && seen.insert(canonical)
+        })
         .collect()
 }
 
@@ -297,17 +303,28 @@ fn list_icons_in(search_dirs: &[PathBuf]) -> crate::Result<Vec<IconThemeEntry>> 
         .map(|(name, info)| (name.clone(), rank_theme_directories(info)))
         .collect();
 
+    let mut dir_entries_cache: HashMap<PathBuf, Option<HashSet<String>>> = HashMap::new();
+    let mut slot_cache: HashMap<(String, usize, bool), Option<PathBuf>> = HashMap::new();
     let mut results = Vec::with_capacity(themes.len());
     for name in themes.keys() {
         let mut previews = Vec::new();
-        for candidates in ICON_SLOTS {
-            if let Some(path) =
-                resolve_icon_slot(name, candidates, &themes, &ranked_dirs)
-            {
+        for (slot_idx, candidates) in ICON_SLOTS.iter().enumerate() {
+            if let Some(path) = resolve_icon_slot(
+                name,
+                slot_idx,
+                candidates,
+                &themes,
+                &ranked_dirs,
+                &mut dir_entries_cache,
+                &mut slot_cache,
+            ) {
                 previews.push(path.to_string_lossy().into_owned());
             }
         }
-        results.push(IconThemeEntry { name: name.clone(), previews });
+        results.push(IconThemeEntry {
+            name: name.clone(),
+            previews,
+        });
     }
 
     Ok(results)
@@ -393,7 +410,7 @@ fn rank_theme_directories(info: &ParsedIconTheme) -> (Vec<PathBuf>, Vec<PathBuf>
     for rel in &info.directories {
         for root in &info.roots {
             let full = root.join(rel);
-            if full.is_dir() && seen.insert(full.clone()) {
+            if seen.insert(full.clone()) {
                 candidates.push((rel.clone(), full));
             }
         }
@@ -416,7 +433,7 @@ fn rank_theme_directories(info: &ParsedIconTheme) -> (Vec<PathBuf>, Vec<PathBuf>
         ] {
             for root in &info.roots {
                 let full = root.join(rel);
-                if full.is_dir() && seen.insert(full.clone()) {
+                if seen.insert(full.clone()) {
                     candidates.push((rel.to_owned(), full));
                 }
             }
@@ -438,7 +455,28 @@ fn rank_theme_directories(info: &ParsedIconTheme) -> (Vec<PathBuf>, Vec<PathBuf>
     (color_dirs, symbolic_dirs)
 }
 
-fn find_icon_in_dirs(dirs: &[PathBuf], names: &[&str], allow_symbolic_file: bool) -> Option<PathBuf> {
+fn dir_entries<'a>(
+    dir: &Path,
+    cache: &'a mut HashMap<PathBuf, Option<HashSet<String>>>,
+) -> Option<&'a HashSet<String>> {
+    if !cache.contains_key(dir) {
+        let listing = fs::read_dir(dir).ok().map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+                .collect()
+        });
+        cache.insert(dir.to_path_buf(), listing);
+    }
+    cache.get(dir).and_then(Option::as_ref)
+}
+
+fn find_icon_in_dirs(
+    dirs: &[PathBuf],
+    names: &[&str],
+    allow_symbolic_file: bool,
+    dir_entries_cache: &mut HashMap<PathBuf, Option<HashSet<String>>>,
+) -> Option<PathBuf> {
     for &name in names {
         let mut exts: Vec<String> = vec![format!("{name}.svg"), format!("{name}.png")];
         if allow_symbolic_file {
@@ -446,10 +484,15 @@ fn find_icon_in_dirs(dirs: &[PathBuf], names: &[&str], allow_symbolic_file: bool
             exts.push(format!("{name}-symbolic.png"));
         }
         for dir in dirs {
+            let Some(entries) = dir_entries(dir, dir_entries_cache) else {
+                continue;
+            };
             for file_name in &exts {
-                let candidate = dir.join(file_name);
-                if candidate.is_file() {
-                    return Some(candidate);
+                if entries.contains(file_name) {
+                    let candidate = dir.join(file_name);
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
                 }
             }
         }
@@ -459,24 +502,49 @@ fn find_icon_in_dirs(dirs: &[PathBuf], names: &[&str], allow_symbolic_file: bool
 
 fn resolve_icon_slot(
     start_theme: &str,
+    slot_idx: usize,
     names: &[&str],
     themes: &BTreeMap<String, ParsedIconTheme>,
     ranked_dirs: &HashMap<String, (Vec<PathBuf>, Vec<PathBuf>)>,
+    dir_entries_cache: &mut HashMap<PathBuf, Option<HashSet<String>>>,
+    slot_cache: &mut HashMap<(String, usize, bool), Option<PathBuf>>,
 ) -> Option<PathBuf> {
     // First pass: full-color icons along the theme + Inherits chain.
-    if let Some(found) = walk_theme_chain(start_theme, names, themes, ranked_dirs, false) {
+    if let Some(found) = walk_theme_chain(
+        start_theme,
+        slot_idx,
+        names,
+        themes,
+        ranked_dirs,
+        false,
+        dir_entries_cache,
+        slot_cache,
+    ) {
         return Some(found);
     }
     // Second pass: symbolic fallback only when no full-color icon exists anywhere in the chain.
-    walk_theme_chain(start_theme, names, themes, ranked_dirs, true)
+    walk_theme_chain(
+        start_theme,
+        slot_idx,
+        names,
+        themes,
+        ranked_dirs,
+        true,
+        dir_entries_cache,
+        slot_cache,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk_theme_chain(
     start_theme: &str,
+    slot_idx: usize,
     names: &[&str],
     themes: &BTreeMap<String, ParsedIconTheme>,
     ranked_dirs: &HashMap<String, (Vec<PathBuf>, Vec<PathBuf>)>,
     allow_symbolic: bool,
+    dir_entries_cache: &mut HashMap<PathBuf, Option<HashSet<String>>>,
+    slot_cache: &mut HashMap<(String, usize, bool), Option<PathBuf>>,
 ) -> Option<PathBuf> {
     let mut visited = HashSet::new();
     let mut queue = vec![(start_theme.to_owned(), 0usize)];
@@ -490,15 +558,24 @@ fn walk_theme_chain(
             continue;
         }
 
-        if let Some((color_dirs, symbolic_dirs)) = ranked_dirs.get(&theme_name) {
-            if let Some(found) = find_icon_in_dirs(color_dirs, names, allow_symbolic) {
-                return Some(found);
-            }
-            if allow_symbolic
-                && let Some(found) = find_icon_in_dirs(symbolic_dirs, names, true)
-            {
-                return Some(found);
-            }
+        let cache_key = (theme_name.clone(), slot_idx, allow_symbolic);
+        let found = if let Some(cached) = slot_cache.get(&cache_key) {
+            cached.clone()
+        } else {
+            let computed = ranked_dirs.get(&theme_name).and_then(|(color_dirs, symbolic_dirs)| {
+                find_icon_in_dirs(color_dirs, names, allow_symbolic, dir_entries_cache).or_else(|| {
+                    if allow_symbolic {
+                        find_icon_in_dirs(symbolic_dirs, names, true, dir_entries_cache)
+                    } else {
+                        None
+                    }
+                })
+            });
+            slot_cache.insert(cache_key, computed.clone());
+            computed
+        };
+        if found.is_some() {
+            return found;
         }
 
         if depth < MAX_INHERIT_DEPTH

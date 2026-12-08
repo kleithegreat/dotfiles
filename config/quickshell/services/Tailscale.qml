@@ -15,6 +15,18 @@ QtObject {
     readonly property bool up: state === "Running"
     readonly property bool busy: pending !== "" || action.running
 
+    property int _watchers: 0
+
+    function watch() {
+        _watchers += 1;
+        if (_watchers === 1)
+            refresh();
+    }
+
+    function unwatch() {
+        _watchers = Math.max(0, _watchers - 1);
+    }
+
     function refresh() {
         status.trigger();
     }
@@ -31,8 +43,6 @@ QtObject {
     function toggle() {
         set(!up);
     }
-
-    Component.onCompleted: refresh()
 
     readonly property JsonCommand _status: JsonCommand {
         id: status
@@ -66,7 +76,7 @@ QtObject {
 
     readonly property Timer _poll: Timer {
         interval: 15000
-        running: true
+        running: root._watchers > 0
         repeat: true
         onTriggered: root.refresh()
     }

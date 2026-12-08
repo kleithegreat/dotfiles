@@ -49,7 +49,6 @@ Scope {
         void Sys.Notifications.historyCount;
         void Sys.Compositor.blurEnabled;
         void Sys.Mullvad.state;
-        void Sys.Tailscale.state;
         void Sys.NightLight.mode;
         void Sys.SessionRestore.restorable;
         void Sys.Appearance.state;

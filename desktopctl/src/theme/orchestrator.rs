@@ -133,7 +133,12 @@ fn apply_selected(
     }
 
     if runtime {
-        for target in &applied_targets {
+        let hooks: Vec<&Target> = applied_targets
+            .into_iter()
+            .filter(|target| target.on_apply.is_some())
+            .collect();
+        if hooks.len() == 1 {
+            let target = hooks[0];
             if let Some(on_apply) = target.on_apply
                 && let Err(error) = on_apply(colors, state)
             {
@@ -142,6 +147,33 @@ fn apply_selected(
                     .warnings
                     .push(format!("{}: hook: {error}", target.name));
             }
+        } else if hooks.len() > 1 {
+            let results: Vec<Option<String>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = hooks
+                    .iter()
+                    .map(|target| {
+                        scope.spawn(move || {
+                            let on_apply = target.on_apply.expect("filtered to Some");
+                            on_apply(colors, state).err().map(|error| {
+                                tracing::warn!(
+                                    target: "desktopctl::theme",
+                                    target_name = target.name,
+                                    "hook failed: {error}"
+                                );
+                                format!("{}: hook: {error}", target.name)
+                            })
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|handle| match handle.join() {
+                        Ok(warning) => warning,
+                        Err(_) => Some("hook thread panicked".to_owned()),
+                    })
+                    .collect()
+            });
+            report.warnings.extend(results.into_iter().flatten());
         }
     }
 

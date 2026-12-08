@@ -8,6 +8,12 @@ QtObject {
     id: root
 
     property bool dnd: false
+    property bool restampActive: false
+
+    onRestampActiveChanged: {
+        if (restampActive)
+            _restamp();
+    }
 
     readonly property int historyLimit: 200
     readonly property int bannerLimit: 4
@@ -86,7 +92,8 @@ QtObject {
         while (history.count > historyLimit)
             history.remove(history.count - 1);
 
-        _restamp();
+        if (restampActive)
+            _restamp();
 
         if (dnd)
             return;
@@ -168,7 +175,7 @@ QtObject {
 
     readonly property Timer _restamper: Timer {
         interval: 30000
-        running: history.count > 0
+        running: root.restampActive && history.count > 0
         repeat: true
         onTriggered: root._restamp()
     }

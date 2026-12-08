@@ -1,20 +1,24 @@
 //! Owns the session-restore state and records the running session.
 
 use crate::{
-    daemon::{SubsystemHealth, lock_mutex, server::Events},
+    daemon::{SubsystemHealth, hypr_events::HyprEvent, lock_mutex, server::Events},
     session,
 };
 use futures_util::StreamExt;
 use serde_json::Value;
 use std::{
     mem,
+    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
-    sync::watch,
-    time::{Instant, MissedTickBehavior},
+    sync::{broadcast, watch},
+    time::{Instant, MissedTickBehavior, Sleep},
 };
+
+const DEBOUNCE_DELAY: Duration = Duration::from_millis(500);
+const TERMINAL_POLL_PERIOD: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
 pub struct SessionController {
@@ -67,43 +71,84 @@ impl SessionController {
 /// shutdown: windows that close after that are the system going down, not the
 /// user, and the list from just before must be the one that survives.
 pub async fn run(
+    mut hypr_rx: broadcast::Receiver<HyprEvent>,
     halted: Arc<Mutex<bool>>,
     mut shutdown: watch::Receiver<bool>,
     health: SubsystemHealth,
 ) -> crate::Result<()> {
     let mut written: Option<session::Recording> = None;
-    let period = Duration::from_secs(1);
-    let mut ticks = tokio::time::interval_at(Instant::now() + period, period);
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut terminal_ticks = tokio::time::interval_at(
+        Instant::now() + TERMINAL_POLL_PERIOD,
+        TERMINAL_POLL_PERIOD,
+    );
+    terminal_ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut debounce: Option<Pin<Box<Sleep>>> = Some(Box::pin(tokio::time::sleep(DEBOUNCE_DELAY)));
     health.set_running("session recorder");
 
     loop {
-        tokio::select! {
+        let has_terminals = written.as_ref().is_some_and(session::Recording::has_per_window);
+        let should_record = tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
                     return Ok(());
                 }
+                false
             }
-            _ = ticks.tick() => {
-                let halted = Arc::clone(&halted);
-                let prev = written.clone();
-                if let Some(next) = tokio::task::spawn_blocking(move || -> crate::Result<Option<session::Recording>> {
-                    let Ok(recording) = session::record() else {
-                        return Ok(None);
-                    };
-                    // Held across the write, so no look outlives the announcement.
-                    let halted = lock_mutex(&halted, "session halt")?;
-                    if *halted || prev.as_ref() == Some(&recording) {
-                        return Ok(None);
-                    }
-                    session::persist_recording(&recording)?;
-                    Ok(Some(recording))
-                }).await?? {
-                    written = Some(next);
+            event = hypr_rx.recv() => match event {
+                Ok(HyprEvent::Connected) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                    debounce = Some(Box::pin(tokio::time::sleep(DEBOUNCE_DELAY)));
+                    false
                 }
+                Ok(HyprEvent::Line(line)) => {
+                    if is_session_event(&line) {
+                        debounce = Some(Box::pin(tokio::time::sleep(DEBOUNCE_DELAY)));
+                    }
+                    false
+                }
+                Err(broadcast::error::RecvError::Closed) => return Ok(()),
+            },
+            () = async {
+                match debounce.as_mut() {
+                    Some(sleep) => sleep.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                debounce = None;
+                true
             }
+            _ = terminal_ticks.tick(), if has_terminals && debounce.is_none() => true,
+        };
+
+        if !should_record {
+            continue;
+        }
+
+        let halted = Arc::clone(&halted);
+        let prev = written.clone();
+        if let Some(next) = tokio::task::spawn_blocking(move || -> crate::Result<Option<session::Recording>> {
+            let Ok(recording) = session::record() else {
+                return Ok(None);
+            };
+            // Held across the write, so no look outlives the announcement.
+            let halted = lock_mutex(&halted, "session halt")?;
+            if *halted || prev.as_ref() == Some(&recording) {
+                return Ok(None);
+            }
+            session::persist_recording(&recording)?;
+            Ok(Some(recording))
+        }).await?? {
+            written = Some(next);
         }
     }
+}
+
+fn is_session_event(line: &str) -> bool {
+    line.starts_with("openwindow>>")
+        || line.starts_with("closewindow>>")
+        || line.starts_with("movewindow>>")
+        || line.starts_with("movewindowv2>>")
+        || line.starts_with("windowtitle>>")
+        || line.starts_with("windowtitlev2>>")
 }
 
 #[zbus::proxy(

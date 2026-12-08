@@ -12,6 +12,11 @@ Ui.Pane {
     property var captured: ["scheme", "icons"]
     property string schemeFilter: "all"
 
+    Component.onCompleted: {
+        Sys.Appearance.ensureSchemes();
+        Sys.Appearance.ensurePresets();
+    }
+
     Ui.Group {
         title: "Appearance"
 

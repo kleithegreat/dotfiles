@@ -1,18 +1,23 @@
 use crate::{
-    daemon::{SnapshotSlot, SubsystemHealth, hypr_events::HyprEvent, server::Events},
+    daemon::{
+        SnapshotSlot, SubsystemHealth, hypr_events::HyprEvent, server::Events, session::LoginProxy,
+    },
     hypr, paths,
 };
-use chrono::{Datelike, Duration, Local, NaiveDate};
+use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, TimeZone};
+use futures_util::StreamExt;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::Path,
     sync::{Arc, Mutex},
-    time::Duration as StdDuration,
+    time::{Duration as StdDuration, Instant},
 };
 use tokio::{
+    io::unix::AsyncFd,
     sync::{broadcast, watch},
     time::MissedTickBehavior,
 };
@@ -20,38 +25,362 @@ use tokio::{
 const LOCKED_CLASS: &str = "__locked__";
 const EXCLUDED_CLASSES: [&str; 3] = ["", "Desktop", "Quickshell"];
 const EXCLUDED_SQL: &str = "app_class NOT IN ('__locked__', '', 'Desktop', 'Quickshell')";
+const FLUSH_PERIOD: StdDuration = StdDuration::from_secs(30);
+const LOCK_SETTLE: StdDuration = StdDuration::from_millis(250);
+
+#[zbus::proxy(
+    interface = "org.freedesktop.login1.Session",
+    default_service = "org.freedesktop.login1"
+)]
+trait LoginSession {
+    #[zbus(signal)]
+    fn lock(&self) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    fn unlock(&self) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "org.freedesktop.login1.Manager",
+    default_service = "org.freedesktop.login1",
+    default_path = "/org/freedesktop/login1"
+)]
+trait LoginManager {
+    fn get_session_by_pid(&self, pid: u32) -> zbus::Result<zbus::OwnedObjectPath>;
+}
+
+struct PidFd(OwnedFd);
+
+impl PidFd {
+    fn open(pid: u32) -> Option<Self> {
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0 as libc::c_uint) };
+        if fd < 0 {
+            return None;
+        }
+        Some(Self(unsafe { OwnedFd::from_raw_fd(fd as i32) }))
+    }
+
+    fn watch(pid: u32) -> Option<(u32, AsyncFd<Self>)> {
+        let fd = Self::open(pid)?;
+        // PidFd owns the kernel file descriptor for the lifetime of AsyncFd.
+        unsafe { AsyncFd::register(fd) }.ok().map(|afd| (pid, afd))
+    }
+}
+
+impl AsRawFd for PidFd {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        self.0.as_raw_fd()
+    }
+}
+
+impl std::os::fd::AsFd for PidFd {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+async fn watch_lock_signals(
+    system_bus: Option<&zbus::Connection>,
+) -> Option<(
+    impl futures_util::Stream<Item = LockSignal> + Unpin,
+    impl futures_util::Stream<Item = bool> + Unpin,
+)> {
+    let connection = system_bus?;
+    let login = LoginProxy::new(connection).await.ok()?;
+    let sleep = login.receive_prepare_for_sleep().await.ok()?;
+    let sleep_stream = sleep.filter_map(|msg| async move { msg.args().ok().map(|a| a.start) });
+
+    let manager = LoginManagerProxy::new(connection).await.ok()?;
+    let session_path = manager
+        .get_session_by_pid(std::process::id())
+        .await
+        .ok()
+        .unwrap_or_else(|| {
+            zbus::OwnedObjectPath::try_from("/org/freedesktop/login1/session/auto")
+                .expect("valid object path")
+        });
+    let session = LoginSessionProxy::builder(connection)
+        .path(session_path)
+        .build()
+        .await
+        .ok()?;
+    let locks = session.receive_lock().await.ok()?;
+    let unlocks = session.receive_unlock().await.ok()?;
+    let lock_stream = futures_util::stream::select(
+        locks.map(|_| LockSignal::Lock),
+        unlocks.map(|_| LockSignal::Unlock),
+    );
+    Some((Box::pin(lock_stream), Box::pin(sleep_stream)))
+}
+
+#[derive(Clone, Copy)]
+enum LockSignal {
+    Lock,
+    Unlock,
+}
+
+struct Tracker {
+    active_class: String,
+    locked: bool,
+    last_tick: Instant,
+    subsec_rem: StdDuration,
+    pending: HashMap<(NaiveDate, String), i64>,
+    today_date: NaiveDate,
+    today_totals: HashMap<String, i64>,
+    month_cache: MonthCache,
+    last_published_key: Option<(NaiveDate, i64, String)>,
+}
+
+impl Tracker {
+    fn load(connection: &Connection, active_class: String, locked: bool) -> crate::Result<Self> {
+        let now = Local::now();
+        let today_date = now.date_naive();
+        let today_string = today_date.format("%Y-%m-%d").to_string();
+        let mut today_totals = HashMap::new();
+        for (class_name, seconds) in load_raw_day_apps(connection, &today_string)? {
+            today_totals.insert(class_name, seconds);
+        }
+        let mut month_cache = MonthCache::default();
+        refresh_week_cache(connection, today_date, week_start_of(today_date), &mut month_cache)?;
+        Ok(Self {
+            active_class,
+            locked,
+            last_tick: Instant::now(),
+            subsec_rem: StdDuration::ZERO,
+            pending: HashMap::new(),
+            today_date,
+            today_totals,
+            month_cache,
+            last_published_key: None,
+        })
+    }
+
+    fn credited(&self) -> &str {
+        if self.locked {
+            LOCKED_CLASS
+        } else {
+            &self.active_class
+        }
+    }
+
+    fn credit_now(&mut self, now_local: &chrono::DateTime<Local>, now_instant: Instant) {
+        let elapsed = now_instant.saturating_duration_since(self.last_tick);
+        self.last_tick = now_instant;
+        let credited = if self.locked {
+            LOCKED_CLASS.to_owned()
+        } else {
+            self.active_class.clone()
+        };
+        let prev_date = self.today_date;
+        credit_elapsed(
+            &credited,
+            elapsed,
+            &mut self.subsec_rem,
+            now_local,
+            &mut self.today_date,
+            &mut self.pending,
+            &mut self.today_totals,
+        );
+        if self.today_date != prev_date {
+            // Yesterday's cached apps will be refreshed on the next summary build.
+            self.month_cache.week_cached_date = None;
+            self.month_cache.cached_date = None;
+        }
+    }
+
+    fn flush_db(&mut self, connection: &mut Connection) -> crate::Result<()> {
+        flush_pending(connection, &mut self.pending)
+    }
+
+    fn publish(
+        &mut self,
+        connection: &Connection,
+        ctx: &FocusContext,
+        now_local: &chrono::DateTime<Local>,
+        force: bool,
+    ) -> crate::Result<()> {
+        let credited = self.credited();
+        if let Ok(mut shared) = ctx.attributed_class.lock()
+            && *shared != credited
+        {
+            *shared = credited.to_owned();
+        }
+        let current_label = resolve_current_label(&ctx.resolver, &self.active_class, self.locked);
+        let today_total: i64 = self.today_totals.values().sum();
+        let publish_key = (self.today_date, today_total / 60, current_label);
+        if !force && self.last_published_key.as_ref() == Some(&publish_key) {
+            return Ok(());
+        }
+        let summary = build_summary_from_memory(
+            connection,
+            &ctx.resolver,
+            &self.active_class,
+            self.locked,
+            now_local,
+            &self.today_totals,
+            &mut self.month_cache,
+        )?;
+        let payload = serde_json::to_value(&summary)?;
+        ctx.focus_state.store(payload.clone());
+        ctx.events.publish("focus.changed", payload);
+        self.last_published_key = Some(publish_key);
+        Ok(())
+    }
+}
+
+/// Credits elapsed monotonic time into `pending` and `today_totals`, carrying
+/// sub-second remainders across events and splitting seconds across midnight.
+fn credit_elapsed(
+    credited: &str,
+    elapsed: StdDuration,
+    subsec_rem: &mut StdDuration,
+    now_local: &chrono::DateTime<Local>,
+    today_date: &mut NaiveDate,
+    pending: &mut HashMap<(NaiveDate, String), i64>,
+    today_totals: &mut HashMap<String, i64>,
+) {
+    let total_elapsed = *subsec_rem + elapsed;
+    let whole_secs = total_elapsed.as_secs() as i64;
+    *subsec_rem = StdDuration::from_nanos(total_elapsed.subsec_nanos() as u64);
+
+    let new_date = now_local.date_naive();
+    if new_date != *today_date {
+        today_totals.clear();
+        *today_date = new_date;
+    }
+
+    if whole_secs <= 0 || credited.is_empty() {
+        return;
+    }
+
+    let midnight_naive = NaiveDateTime::new(new_date, chrono::NaiveTime::MIN);
+    let secs_since_midnight = Local
+        .from_local_datetime(&midnight_naive)
+        .earliest()
+        .map(|midnight| (now_local.timestamp() - midnight.timestamp()).max(0))
+        .unwrap_or(whole_secs);
+
+    let today_secs = whole_secs.min(secs_since_midnight);
+    let prior_secs = whole_secs - today_secs;
+
+    if prior_secs > 0
+        && let Some(yesterday) = new_date.pred_opt()
+    {
+        *pending
+            .entry((yesterday, credited.to_owned()))
+            .or_insert(0) += prior_secs;
+    }
+    if today_secs > 0 {
+        *pending
+            .entry((new_date, credited.to_owned()))
+            .or_insert(0) += today_secs;
+        if is_counted_class(credited) {
+            *today_totals.entry(credited.to_owned()).or_insert(0) += today_secs;
+        }
+    }
+}
+
+fn is_counted_class(class_name: &str) -> bool {
+    class_name != LOCKED_CLASS && !EXCLUDED_CLASSES.contains(&class_name)
+}
+
+fn flush_pending(
+    connection: &mut Connection,
+    pending: &mut HashMap<(NaiveDate, String), i64>,
+) -> crate::Result<()> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let tx = connection.transaction()?;
+    {
+        let mut stmt = tx.prepare_cached(
+            "INSERT INTO daily_totals (date, app_class, seconds) VALUES (?1, ?2, ?3)
+             ON CONFLICT(date, app_class) DO UPDATE SET seconds = seconds + excluded.seconds",
+        )?;
+        for ((date, app_class), seconds) in pending.iter() {
+            if *seconds > 0 {
+                let date_str = date.format("%Y-%m-%d").to_string();
+                stmt.execute(params![date_str, app_class, seconds])?;
+            }
+        }
+    }
+    tx.commit()?;
+    pending.clear();
+    Ok(())
+}
+
+pub struct FocusContext {
+    pub attributed_class: Arc<Mutex<String>>,
+    pub focus_state: SnapshotSlot,
+    pub resolver: Arc<DesktopResolver>,
+    pub events: Events,
+    pub system_bus: Option<zbus::Connection>,
+}
 
 /// `attributed_class` receives the class each second is credited to.
 pub async fn run(
     mut hypr_rx: broadcast::Receiver<HyprEvent>,
-    attributed_class: Arc<Mutex<String>>,
-    focus_state: SnapshotSlot,
-    resolver: Arc<DesktopResolver>,
-    events: Events,
+    ctx: FocusContext,
     mut shutdown: watch::Receiver<bool>,
     health: SubsystemHealth,
 ) -> crate::Result<()> {
-    let connection = init_db()?;
-    let mut month_cache = MonthCache::default();
-    let mut current_class = tokio::task::spawn_blocking(get_active_class)
+    let mut connection = init_db()?;
+    let active_class = tokio::task::spawn_blocking(get_active_class)
         .await
         .unwrap_or_default();
-    let mut ticks = tokio::time::interval(StdDuration::from_secs(1));
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let initial_lock_pid = tokio::task::spawn_blocking(|| crate::proc_util::find_first_pid("hyprlock"))
+        .await
+        .ok()
+        .flatten();
+
+    let mut tracker = tokio::task::block_in_place(|| {
+        Tracker::load(&connection, active_class, initial_lock_pid.is_some())
+    })?;
+    let mut lock_pidfd = initial_lock_pid.and_then(PidFd::watch);
+    let mut lock_fallback_pid = initial_lock_pid.filter(|_| lock_pidfd.is_none());
+
+    tokio::task::block_in_place(|| tracker.publish(&connection, &ctx, &Local::now(), true))?;
+
+    let signals = watch_lock_signals(ctx.system_bus.as_ref()).await;
+    let (mut lock_stream, mut sleep_stream) = match signals {
+        Some((l, s)) => (Some(l), Some(s)),
+        None => (None, None),
+    };
+
+    let mut flush_ticks = tokio::time::interval(FLUSH_PERIOD);
+    flush_ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut lock_settle: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
     health.set_running("focus tracker");
 
     loop {
+        let mut error_msg: Option<String> = None;
+
         tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
+                    let now_local = Local::now();
+                    let now_inst = Instant::now();
+                    tokio::task::block_in_place(|| {
+                        tracker.credit_now(&now_local, now_inst);
+                        let _ = tracker.flush_db(&mut connection);
+                    });
                     return Ok(());
                 }
             }
             event = hypr_rx.recv() => match event {
                 Ok(HyprEvent::Connected) | Err(broadcast::error::RecvError::Lagged(_)) => {
-                    current_class = tokio::task::spawn_blocking(get_active_class)
+                    let new_class = tokio::task::spawn_blocking(get_active_class)
                         .await
                         .unwrap_or_default();
+                    let now_local = Local::now();
+                    let now_inst = Instant::now();
+                    if let Err(err) = tokio::task::block_in_place(|| -> crate::Result<()> {
+                        tracker.credit_now(&now_local, now_inst);
+                        tracker.active_class = new_class;
+                        tracker.publish(&connection, &ctx, &now_local, false)
+                    }) {
+                        error_msg = Some(err.to_string());
+                    }
                 }
                 Ok(HyprEvent::Line(line)) => {
                     if let Some(rest) = line.strip_prefix("activewindow>>") {
@@ -59,31 +388,176 @@ pub async fn run(
                             .split_once(',')
                             .map(|(class_name, _)| class_name)
                             .unwrap_or(rest);
-                        current_class = class_name.to_owned();
+                        if class_name != tracker.active_class {
+                            let now_local = Local::now();
+                            let now_inst = Instant::now();
+                            let new_class = class_name.to_owned();
+                            if let Err(err) = tokio::task::block_in_place(|| -> crate::Result<()> {
+                                tracker.credit_now(&now_local, now_inst);
+                                tracker.active_class = new_class;
+                                tracker.publish(&connection, &ctx, &now_local, false)
+                            }) {
+                                error_msg = Some(err.to_string());
+                            }
+                        }
                     }
                 }
-                Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                Err(broadcast::error::RecvError::Closed) => {
+                    let now_local = Local::now();
+                    let now_inst = Instant::now();
+                    tokio::task::block_in_place(|| {
+                        tracker.credit_now(&now_local, now_inst);
+                        let _ = tracker.flush_db(&mut connection);
+                    });
+                    return Ok(());
+                }
             },
-            _ = ticks.tick() => {
-                let class_snapshot = current_class.clone();
-                let res = tokio::task::block_in_place(|| {
-                    record_tick(
-                        &connection,
-                        &resolver,
-                        &class_snapshot,
-                        &attributed_class,
-                        &focus_state,
-                        &events,
-                        &mut month_cache,
-                    )
-                });
-                match res {
-                    Ok(()) => health.set_running("focus tracker"),
-                    Err(error) => {
-                        tracing::warn!(error = %error, "focus tracker tick failed");
-                        health.set_degraded("focus tracker", error.to_string());
+            sig = async {
+                match lock_stream.as_mut() {
+                    Some(s) => s.next().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match sig {
+                    Some(LockSignal::Lock) => {
+                        let now_local = Local::now();
+                        let now_inst = Instant::now();
+                        if let Err(err) = tokio::task::block_in_place(|| -> crate::Result<()> {
+                            tracker.credit_now(&now_local, now_inst);
+                            tracker.locked = true;
+                            tracker.publish(&connection, &ctx, &now_local, true)
+                        }) {
+                            error_msg = Some(err.to_string());
+                        }
+                        lock_settle = Some(Box::pin(tokio::time::sleep(LOCK_SETTLE)));
+                    }
+                    Some(LockSignal::Unlock) => {
+                        lock_settle = None;
+                        lock_pidfd = None;
+                        lock_fallback_pid = None;
+                        let now_local = Local::now();
+                        let now_inst = Instant::now();
+                        if let Err(err) = tokio::task::block_in_place(|| -> crate::Result<()> {
+                            tracker.credit_now(&now_local, now_inst);
+                            tracker.locked = false;
+                            tracker.publish(&connection, &ctx, &now_local, true)
+                        }) {
+                            error_msg = Some(err.to_string());
+                        }
+                    }
+                    None => lock_stream = None,
+                }
+            }
+            sleep = async {
+                match sleep_stream.as_mut() {
+                    Some(s) => s.next().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match sleep {
+                    Some(true) => {
+                        let now_local = Local::now();
+                        let now_inst = Instant::now();
+                        if let Err(err) = tokio::task::block_in_place(|| -> crate::Result<()> {
+                            tracker.credit_now(&now_local, now_inst);
+                            tracker.flush_db(&mut connection)
+                        }) {
+                            error_msg = Some(err.to_string());
+                        }
+                    }
+                    Some(false) => {
+                        // Exclude suspend interval; monotonic Instant does not advance during S3/S0ix
+                        // or resets cleanly here after waking.
+                        tracker.last_tick = Instant::now();
+                        tracker.subsec_rem = StdDuration::ZERO;
+                    }
+                    None => sleep_stream = None,
+                }
+            }
+            () = async {
+                match lock_settle.as_mut() {
+                    Some(sleep) => sleep.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                lock_settle = None;
+                if let Some(pid) = tokio::task::spawn_blocking(|| crate::proc_util::find_first_pid("hyprlock"))
+                    .await
+                    .ok()
+                    .flatten()
+                {
+                    if let Some(pair) = PidFd::watch(pid) {
+                        lock_pidfd = Some(pair);
+                        lock_fallback_pid = None;
+                    } else {
+                        lock_fallback_pid = Some(pid);
                     }
                 }
+            }
+            ready = async {
+                match lock_pidfd.as_ref() {
+                    Some((_, afd)) => afd.readable().await.map(|_| ()),
+                    None => std::future::pending().await,
+                }
+            } => {
+                let _ = ready;
+                lock_pidfd = None;
+                lock_fallback_pid = None;
+                let now_local = Local::now();
+                let now_inst = Instant::now();
+                if let Err(err) = tokio::task::block_in_place(|| -> crate::Result<()> {
+                    tracker.credit_now(&now_local, now_inst);
+                    tracker.locked = false;
+                    tracker.publish(&connection, &ctx, &now_local, true)
+                }) {
+                    error_msg = Some(err.to_string());
+                }
+            }
+            _ = flush_ticks.tick() => {
+                let lock_pid = if lock_pidfd.is_some() {
+                    None
+                } else if let Some(pid) = lock_fallback_pid {
+                    if Path::new(&format!("/proc/{pid}")).exists() {
+                        Some(pid)
+                    } else {
+                        lock_fallback_pid = None;
+                        None
+                    }
+                } else {
+                    tokio::task::spawn_blocking(|| crate::proc_util::find_first_pid("hyprlock"))
+                        .await
+                        .ok()
+                        .flatten()
+                };
+                if lock_pidfd.is_none()
+                    && let Some(pid) = lock_pid
+                {
+                    if let Some(pair) = PidFd::watch(pid) {
+                        lock_pidfd = Some(pair);
+                    } else {
+                        lock_fallback_pid = Some(pid);
+                    }
+                }
+                let is_locked = lock_pidfd.is_some() || lock_pid.is_some();
+                let now_local = Local::now();
+                let now_inst = Instant::now();
+                if let Err(err) = tokio::task::block_in_place(|| -> crate::Result<()> {
+                    tracker.credit_now(&now_local, now_inst);
+                    let lock_changed = tracker.locked != is_locked;
+                    tracker.locked = is_locked;
+                    tracker.flush_db(&mut connection)?;
+                    tracker.publish(&connection, &ctx, &now_local, lock_changed)
+                }) {
+                    error_msg = Some(err.to_string());
+                }
+            }
+        }
+
+        match error_msg {
+            None => health.set_running("focus tracker"),
+            Some(error) => {
+                tracing::warn!(error = %error, "focus tracker tick failed");
+                health.set_degraded("focus tracker", error);
             }
         }
     }
@@ -98,30 +572,19 @@ struct MonthCache {
     prev_week_average: i64,
 }
 
-fn record_tick(
-    connection: &Connection,
-    resolver: &DesktopResolver,
-    class_name: &str,
-    attributed_class: &Arc<Mutex<String>>,
-    focus_state: &SnapshotSlot,
-    events: &Events,
-    month_cache: &mut MonthCache,
-) -> crate::Result<()> {
-    let now = Local::now();
-    let locked = is_screen_locked();
-    let credited = if locked { LOCKED_CLASS } else { class_name };
-    if !credited.is_empty() {
-        accumulate(connection, credited, &now)?;
-    }
-    if let Ok(mut shared) = attributed_class.lock() {
-        *shared = credited.to_owned();
-    }
+fn week_start_of(today: NaiveDate) -> NaiveDate {
+    let weekday = i64::from(today.weekday().num_days_from_monday());
+    today - Duration::days(weekday)
+}
 
-    let summary = build_summary(connection, resolver, class_name, locked, &now, month_cache)?;
-    let payload = serde_json::to_value(&summary)?;
-    focus_state.store(payload.clone());
-    events.publish("focus.changed", payload);
-    Ok(())
+fn resolve_current_label(resolver: &DesktopResolver, current_class: &str, locked: bool) -> String {
+    if locked {
+        "Locked".to_owned()
+    } else if current_class.is_empty() || EXCLUDED_CLASSES.contains(&current_class) {
+        String::new()
+    } else {
+        resolver.resolve(current_class).0
+    }
 }
 
 fn init_db() -> crate::Result<Connection> {
@@ -140,21 +603,7 @@ fn init_db() -> crate::Result<Connection> {
     Ok(connection)
 }
 
-fn accumulate(
-    connection: &Connection,
-    app_class: &str,
-    now: &chrono::DateTime<Local>,
-) -> crate::Result<()> {
-    let date = now.format("%Y-%m-%d").to_string();
-    connection.execute(
-        "INSERT INTO daily_totals (date, app_class, seconds) VALUES (?, ?, 1)
-         ON CONFLICT(date, app_class) DO UPDATE SET seconds = seconds + 1",
-        params![date, app_class],
-    )?;
-
-    Ok(())
-}
-
+#[cfg(test)]
 fn build_summary(
     connection: &Connection,
     resolver: &DesktopResolver,
@@ -163,33 +612,83 @@ fn build_summary(
     now: &chrono::DateTime<Local>,
     month_cache: &mut MonthCache,
 ) -> crate::Result<Summary> {
+    let today_string = now.date_naive().format("%Y-%m-%d").to_string();
+    let today_totals: HashMap<String, i64> = load_raw_day_apps(connection, &today_string)?
+        .into_iter()
+        .collect();
+    build_summary_from_memory(
+        connection,
+        resolver,
+        current_class,
+        locked,
+        now,
+        &today_totals,
+        month_cache,
+    )
+}
+
+fn build_summary_from_memory(
+    connection: &Connection,
+    resolver: &DesktopResolver,
+    current_class: &str,
+    locked: bool,
+    now: &chrono::DateTime<Local>,
+    today_totals: &HashMap<String, i64>,
+    month_cache: &mut MonthCache,
+) -> crate::Result<Summary> {
     let today = now.date_naive();
-    let today_string = today.format("%Y-%m-%d").to_string();
-    let weekday = i64::from(today.weekday().num_days_from_monday());
-    let week_start = today - Duration::days(weekday);
+    let week_start = week_start_of(today);
     let week_end = week_start + Duration::days(6);
     let yesterday = today - Duration::days(1);
-    let range_start = std::cmp::min(week_start, yesterday);
+    let yesterday_string = yesterday.format("%Y-%m-%d").to_string();
 
-    let daily_sums = load_daily_sums(connection, range_start, week_end)?;
-    let total = *daily_sums.get(&today_string).unwrap_or(&0);
-    let yesterday_total = *daily_sums
-        .get(&yesterday.format("%Y-%m-%d").to_string())
-        .unwrap_or(&0);
+    refresh_week_cache(connection, today, week_start, month_cache)?;
+
+    let total: i64 = today_totals
+        .iter()
+        .filter(|(class_name, _)| is_counted_class(class_name))
+        .map(|(_, &seconds)| seconds)
+        .sum();
+
+    let day_sum = |date: NaiveDate, date_str: &str| -> i64 {
+        if date == today {
+            total
+        } else {
+            month_cache
+                .past_week_day_apps
+                .get(date_str)
+                .map(|apps| apps.iter().map(|(_, s)| *s).sum())
+                .unwrap_or(0)
+        }
+    };
+
+    let yesterday_total = if yesterday >= week_start && yesterday < today {
+        day_sum(yesterday, &yesterday_string)
+    } else {
+        load_daily_sums(connection, yesterday, yesterday)?
+            .get(&yesterday_string)
+            .copied()
+            .unwrap_or(0)
+    };
 
     let mut week = Vec::with_capacity(7);
     let mut nonzero_week_totals = Vec::new();
     let mut week_total: i64 = 0;
 
-    refresh_week_cache(connection, today, week_start, month_cache)?;
-    let today_raw_apps = load_raw_day_apps(connection, &today_string)?;
+    let mut today_raw_apps: Vec<(String, i64)> = today_totals
+        .iter()
+        .filter(|(class_name, seconds)| **seconds > 0 && is_counted_class(class_name))
+        .map(|(class_name, seconds)| (class_name.clone(), *seconds))
+        .collect();
+    today_raw_apps.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
     let apps = build_app_entries(&today_raw_apps, resolver, total, None);
     let mut week_app_totals: HashMap<String, i64> = HashMap::new();
 
     for offset in 0..7 {
         let date = week_start + Duration::days(offset);
         let date_string = date.format("%Y-%m-%d").to_string();
-        let day_total = *daily_sums.get(&date_string).unwrap_or(&0);
+        let day_total = day_sum(date, &date_string);
         week_total += day_total;
 
         let raw_apps = if date == today {
@@ -228,13 +727,7 @@ fn build_summary(
     let week_raw_apps: Vec<(String, i64)> = week_app_totals.into_iter().collect();
     let week_apps = build_app_entries(&week_raw_apps, resolver, week_total, Some(15));
 
-    let current = if locked {
-        "Locked".to_owned()
-    } else if current_class.is_empty() || EXCLUDED_CLASSES.contains(&current_class) {
-        String::new()
-    } else {
-        resolver.resolve(current_class).0
-    };
+    let current = resolve_current_label(resolver, current_class, locked);
 
     let month = load_month(connection, today, total, month_cache)?;
 
@@ -446,10 +939,6 @@ fn load_month(
     }
 
     Ok(month)
-}
-
-fn is_screen_locked() -> bool {
-    crate::proc_util::is_process_running("hyprlock")
 }
 
 fn get_active_class() -> String {
@@ -843,6 +1332,89 @@ mod tests {
         let dec16 = NaiveDate::from_ymd_opt(2026, 12, 16).expect("valid date");
         let refreshed = load_month(&connection, dec16, 10, &mut cache)?;
         assert_eq!(refreshed[2].as_ref().expect("Dec 2 entry").total, 999);
+        Ok(())
+    }
+
+    #[test]
+    fn credit_elapsed_carries_subsec_remainder_splits_midnight_and_flushes() -> crate::Result<()> {
+        let mut conn = test_db();
+        let day1 = NaiveDate::from_ymd_opt(2026, 6, 11).expect("valid date");
+        let day2 = NaiveDate::from_ymd_opt(2026, 6, 12).expect("valid date");
+        let mut subsec = StdDuration::ZERO;
+        let mut today_date = day1;
+        let mut pending = HashMap::new();
+        let mut today_totals = HashMap::new();
+
+        // Two sub-second ticks sum across 1 second.
+        let t1 = Local
+            .with_ymd_and_hms(2026, 6, 11, 23, 59, 50)
+            .single()
+            .expect("valid ts");
+        credit_elapsed(
+            "kitty",
+            StdDuration::from_millis(600),
+            &mut subsec,
+            &t1,
+            &mut today_date,
+            &mut pending,
+            &mut today_totals,
+        );
+        assert!(pending.is_empty());
+        credit_elapsed(
+            "kitty",
+            StdDuration::from_millis(600),
+            &mut subsec,
+            &t1,
+            &mut today_date,
+            &mut pending,
+            &mut today_totals,
+        );
+        assert_eq!(pending.get(&(day1, "kitty".to_owned())), Some(&1));
+        assert_eq!(today_totals.get("kitty"), Some(&1));
+        assert_eq!(subsec, StdDuration::from_millis(200));
+
+        // 10 seconds elapsed ending 3 seconds past midnight -> 7s on day1, 3s on day2.
+        let t2 = Local
+            .with_ymd_and_hms(2026, 6, 12, 0, 0, 3)
+            .single()
+            .expect("valid ts");
+        credit_elapsed(
+            "kitty",
+            StdDuration::from_secs(10),
+            &mut subsec,
+            &t2,
+            &mut today_date,
+            &mut pending,
+            &mut today_totals,
+        );
+        assert_eq!(today_date, day2);
+        assert_eq!(pending.get(&(day1, "kitty".to_owned())), Some(&8));
+        assert_eq!(pending.get(&(day2, "kitty".to_owned())), Some(&3));
+        assert_eq!(today_totals.get("kitty"), Some(&3));
+
+        // Locked time is persisted to pending/SQLite, but excluded from counted today_totals.
+        let t3 = Local
+            .with_ymd_and_hms(2026, 6, 12, 0, 0, 10)
+            .single()
+            .expect("valid ts");
+        credit_elapsed(
+            LOCKED_CLASS,
+            StdDuration::from_secs(5),
+            &mut subsec,
+            &t3,
+            &mut today_date,
+            &mut pending,
+            &mut today_totals,
+        );
+        assert_eq!(pending.get(&(day2, LOCKED_CLASS.to_owned())), Some(&5));
+        assert!(!today_totals.contains_key(LOCKED_CLASS));
+
+        flush_pending(&mut conn, &mut pending)?;
+        assert!(pending.is_empty());
+        let day1_apps = load_raw_day_apps(&conn, "2026-06-11")?;
+        let day2_apps = load_raw_day_apps(&conn, "2026-06-12")?;
+        assert_eq!(day1_apps, vec![("kitty".to_owned(), 8)]);
+        assert_eq!(day2_apps, vec![("kitty".to_owned(), 3)]);
         Ok(())
     }
 }

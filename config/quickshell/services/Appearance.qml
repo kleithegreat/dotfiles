@@ -101,12 +101,35 @@ QtObject {
         return map;
     }
 
-    function reloadCatalogs() {
-        schemeList.running = true;
-        presetList.running = true;
-        wallpaperList.running = true;
-        cursorList.running = true;
-        iconList.running = true;
+    property bool _schemesLoaded: false
+    property bool _presetsLoaded: false
+    property bool _wallpapersLoaded: false
+    property bool _cursorsLoaded: false
+    property bool _iconsLoaded: false
+
+    function ensureSchemes() {
+        if (!_schemesLoaded && !schemeList.running)
+            schemeList.running = true;
+    }
+
+    function ensurePresets() {
+        if (!_presetsLoaded && !presetList.running)
+            presetList.running = true;
+    }
+
+    function ensureWallpapers(force) {
+        if ((force || !_wallpapersLoaded) && !wallpaperList.running)
+            wallpaperList.running = true;
+    }
+
+    function ensureCursors() {
+        if (!_cursorsLoaded && !cursorList.running)
+            cursorList.running = true;
+    }
+
+    function ensureIcons() {
+        if (!_iconsLoaded && !iconList.running)
+            iconList.running = true;
     }
 
     function _ingestState(next) {
@@ -115,25 +138,18 @@ QtObject {
     }
 
     Component.onCompleted: {
-        refresh();
-        reloadCatalogs();
+        if (!Desktopctl.ready)
+            refresh();
     }
 
     readonly property Connections _events: Connections {
         target: Desktopctl
         function onThemeChanged(state, changedKeys) {
             root._ingestState(state);
-            // The scheme and wallpaper catalogs change only with these keys.
-            const catalogKeys = ["wallpaper", "filter_wallpaper", "color_scheme"];
-            for (let i = 0; i < changedKeys.length; i++) {
-                if (catalogKeys.indexOf(changedKeys[i]) >= 0) {
-                    Qt.callLater(root.reloadCatalogs);
-                    break;
-                }
-            }
         }
         function onPresetsChanged(presets) {
             root.presets = presets;
+            root._presetsLoaded = true;
         }
     }
 
@@ -147,7 +163,10 @@ QtObject {
         id: schemeList
         command: ["desktopctl", "theme", "list-schemes"]
         stdout: StdioCollector {
-            onStreamFinished: root.schemes = this.text.split("\n").map(line => line.trim()).filter(line => line !== "").map(path => ({ name: path.replace(/^.*\//, "").replace(/\.json$/, ""), path: path }))
+            onStreamFinished: {
+                root.schemes = this.text.split("\n").map(line => line.trim()).filter(line => line !== "").map(path => ({ name: path.replace(/^.*\//, "").replace(/\.json$/, ""), path: path }));
+                root._schemesLoaded = root.schemes.length > 0;
+            }
         }
     }
 
@@ -155,7 +174,10 @@ QtObject {
         id: presetList
         command: ["desktopctl", "theme", "list-presets"]
         stdout: StdioCollector {
-            onStreamFinished: root.presets = this.text.split("\n").map(line => line.trim()).filter(line => line !== "")
+            onStreamFinished: {
+                root.presets = this.text.split("\n").map(line => line.trim()).filter(line => line !== "");
+                root._presetsLoaded = true;
+            }
         }
     }
 
@@ -163,21 +185,30 @@ QtObject {
     readonly property JsonCommand _wallpaperList: JsonCommand {
         id: wallpaperList
         command: ["desktopctl", "theme", "list-wallpapers", "--json"]
-        onParsed: data => root.wallpapers = data
+        onParsed: data => {
+            root.wallpapers = data;
+            root._wallpapersLoaded = true;
+        }
         onFailed: root.wallpapers = []
     }
 
     readonly property JsonCommand _cursorList: JsonCommand {
         id: cursorList
         command: ["desktopctl", "theme", "list-cursors", "--json"]
-        onParsed: data => root.cursorPreviews = root._previewMap(data)
+        onParsed: data => {
+            root.cursorPreviews = root._previewMap(data);
+            root._cursorsLoaded = true;
+        }
         onFailed: root.cursorPreviews = ({})
     }
 
     readonly property JsonCommand _iconList: JsonCommand {
         id: iconList
         command: ["desktopctl", "theme", "list-icons", "--json"]
-        onParsed: data => root.iconPreviews = root._previewMap(data)
+        onParsed: data => {
+            root.iconPreviews = root._previewMap(data);
+            root._iconsLoaded = true;
+        }
         onFailed: root.iconPreviews = ({})
     }
 }

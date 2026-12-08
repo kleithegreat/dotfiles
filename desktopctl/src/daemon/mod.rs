@@ -162,6 +162,7 @@ pub fn run() -> crate::Result<()> {
         .with_writer(std::io::stderr)
         .init();
     Builder::new_multi_thread()
+        .worker_threads(2)
         .enable_all()
         .build()?
         .block_on(run_async())
@@ -218,10 +219,13 @@ async fn run_async() -> crate::Result<()> {
         "focus tracker",
         focus::run(
             hypr_events.subscribe(),
-            Arc::clone(&attributed_class),
-            focus_state.clone(),
-            Arc::clone(&resolver),
-            events.clone(),
+            focus::FocusContext {
+                attributed_class: Arc::clone(&attributed_class),
+                focus_state: focus_state.clone(),
+                resolver: Arc::clone(&resolver),
+                events: events.clone(),
+                system_bus: system_bus.clone(),
+            },
             shutdown_rx.clone(),
             health.clone(),
         )
@@ -268,7 +272,12 @@ async fn run_async() -> crate::Result<()> {
         );
         spawn_aux!(
             "session recorder",
-            session::run(halted, shutdown_rx.clone(), health.clone())
+            session::run(
+                hypr_events.subscribe(),
+                halted,
+                shutdown_rx.clone(),
+                health.clone(),
+            )
         );
     }
 

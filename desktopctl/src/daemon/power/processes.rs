@@ -5,7 +5,9 @@
 use super::Sample;
 use std::{
     collections::{HashMap, HashSet},
+    ffi::CStr,
     fs,
+    os::fd::AsRawFd,
     path::Path,
 };
 
@@ -23,6 +25,7 @@ struct Key {
 
 struct Usage {
     name: String,
+    is_kernel: bool,
     cpu_ticks: u64,
     runs: u64,
     gpu_ns: u64,
@@ -35,7 +38,7 @@ pub(super) struct Share {
     pub(super) runs_per_s: f64,
 }
 
-pub(super) fn snapshot() -> Snapshot {
+pub(super) fn snapshot(previous: Option<&Snapshot>) -> Snapshot {
     let mut pids: Vec<(u32, std::path::PathBuf)> = fs::read_dir("/proc")
         .into_iter()
         .flatten()
@@ -48,7 +51,7 @@ pub(super) fn snapshot() -> Snapshot {
     let mut gpu_clients = HashSet::new();
     Snapshot(
         pids.into_iter()
-            .filter_map(|(pid, path)| read_process(pid, &path, &mut gpu_clients))
+            .filter_map(|(pid, path)| read_process(pid, &path, previous, &mut gpu_clients))
             .collect(),
     )
 }
@@ -102,16 +105,34 @@ fn fraction(part: u64, whole: u64) -> f64 {
     }
 }
 
-fn read_process(pid: u32, dir: &Path, gpu_clients: &mut HashSet<String>) -> Option<(Key, Usage)> {
+fn read_process(
+    pid: u32,
+    dir: &Path,
+    previous: Option<&Snapshot>,
+    gpu_clients: &mut HashSet<String>,
+) -> Option<(Key, Usage)> {
     let (comm, cpu_ticks, start) = parse_stat(&fs::read_to_string(dir.join("stat")).ok()?)?;
-    let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
+    let key = Key { pid, start };
+    let (name, is_kernel) = match previous.and_then(|snap| snap.0.get(&key)) {
+        Some(prev) => (prev.name.clone(), prev.is_kernel),
+        None => {
+            let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
+            (group_name(&comm, &cmdline), cmdline.is_empty())
+        }
+    };
+    let gpu_ns = if is_kernel {
+        0
+    } else {
+        gpu_ns(dir, gpu_clients)
+    };
     Some((
-        Key { pid, start },
+        key,
         Usage {
-            name: group_name(&comm, &cmdline),
+            name,
+            is_kernel,
             cpu_ticks,
             runs: task_runs(dir),
-            gpu_ns: gpu_ns(dir, gpu_clients),
+            gpu_ns,
         },
     ))
 }
@@ -124,9 +145,11 @@ fn parse_stat(stat: &str) -> Option<(String, u64, u64)> {
         return None;
     }
     let comm = &stat[start + 1..end];
-    let fields: Vec<&str> = stat[end + 1..].split_whitespace().collect();
-    let field = |number: usize| fields.get(number - 3)?.parse::<u64>().ok();
-    Some((comm.to_owned(), field(14)? + field(15)?, field(22)?))
+    let mut fields = stat[end + 1..].split_whitespace();
+    let utime = fields.nth(14 - 3)?.parse::<u64>().ok()?;
+    let stime = fields.next()?.parse::<u64>().ok()?;
+    let starttime = fields.nth(22 - 15 - 1)?.parse::<u64>().ok()?;
+    Some((comm.to_owned(), utime + stime, starttime))
 }
 
 /// Groups a program's processes under one name: argv[0]'s basename, the Nix
@@ -168,17 +191,51 @@ fn task_runs(dir: &Path) -> u64 {
 
 /// Only the process's own user may read its fds; others count as no GPU time.
 fn gpu_ns(dir: &Path, gpu_clients: &mut HashSet<String>) -> u64 {
-    let Ok(fds) = fs::read_dir(dir.join("fd")) else {
+    let fd_dir = dir.join("fd");
+    let Ok(fd_dir_file) = fs::File::open(&fd_dir) else {
         return 0;
     };
-    fds.flatten()
-        .filter(|fd| fs::read_link(fd.path()).is_ok_and(|target| target.starts_with("/dev/dri/")))
-        .filter_map(|fd| {
-            parse_fdinfo(&fs::read_to_string(dir.join("fdinfo").join(fd.file_name())).ok()?)
-        })
-        .filter(|(client, _)| gpu_clients.insert(client.clone()))
-        .map(|(_, ns)| ns)
-        .sum()
+    let Ok(fds) = fs::read_dir(&fd_dir) else {
+        return 0;
+    };
+    let dirfd = fd_dir_file.as_raw_fd();
+    let mut buf = [0u8; 32];
+    let mut total = 0;
+
+    for fd in fds.flatten() {
+        let name = fd.file_name();
+        let bytes = name.as_encoded_bytes();
+        let mut c_name = [0u8; 32];
+        if bytes.len() >= c_name.len() {
+            continue;
+        }
+        c_name[..bytes.len()].copy_from_slice(bytes);
+        let Ok(cstr) = CStr::from_bytes_until_nul(&c_name) else {
+            continue;
+        };
+        let n = unsafe {
+            libc::readlinkat(
+                dirfd,
+                cstr.as_ptr(),
+                buf.as_mut_ptr().cast::<libc::c_char>(),
+                buf.len(),
+            )
+        };
+        if n <= 0 {
+            continue;
+        }
+        let prefix = &buf[..n as usize];
+        if !prefix.starts_with(b"/dev/dri/") {
+            continue;
+        }
+        if let Ok(fdinfo) = fs::read_to_string(dir.join("fdinfo").join(name))
+            && let Some((client, ns)) = parse_fdinfo(&fdinfo)
+            && gpu_clients.insert(client)
+        {
+            total += ns;
+        }
+    }
+    total
 }
 
 /// A DRM client's identity and its engine time summed over engines. Dup'd fds
@@ -214,6 +271,7 @@ mod tests {
     fn usage(name: &str, cpu_ticks: u64, runs: u64, gpu_ns: u64) -> Usage {
         Usage {
             name: name.to_owned(),
+            is_kernel: false,
             cpu_ticks,
             runs,
             gpu_ns,
@@ -302,5 +360,33 @@ mod tests {
             parse_fdinfo(fdinfo),
             Some(("0000:00:02.0/45".to_owned(), 320))
         );
+    }
+
+    #[test]
+    fn read_process_reuses_previous_name_for_matching_pid_and_start() {
+        let dir = crate::test_support::TempDir::new("desktopctl-proc-cache").expect("temp dir");
+        let stat = "123 (orig) S 1 123 123 0 -1 0 0 0 0 0 5 5 0 0 20 0 1 0 9876 0 0\n";
+        fs::write(dir.path().join("stat"), stat).expect("write stat");
+        // No cmdline file on second read; previous entry's name should still be reused.
+        let prev = Snapshot(HashMap::from([(
+            Key {
+                pid: 123,
+                start: 9876,
+            },
+            Usage {
+                name: "cached-app".to_owned(),
+                is_kernel: false,
+                cpu_ticks: 5,
+                runs: 1,
+                gpu_ns: 0,
+            },
+        )]));
+        let mut gpu_clients = HashSet::new();
+        let (key, usage) =
+            read_process(123, dir.path(), Some(&prev), &mut gpu_clients).expect("process read");
+        assert_eq!(key.pid, 123);
+        assert_eq!(key.start, 9876);
+        assert_eq!(usage.name, "cached-app");
+        assert_eq!(usage.cpu_ticks, 10);
     }
 }

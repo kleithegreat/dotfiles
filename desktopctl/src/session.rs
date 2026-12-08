@@ -116,6 +116,15 @@ pub(crate) struct Recording {
     windows: Vec<Window>,
 }
 
+impl Recording {
+    pub(crate) fn has_per_window(&self) -> bool {
+        self.windows.iter().any(|window| {
+            APPS.iter()
+                .any(|app| app.relaunch == Relaunch::PerWindow && app.class == window.class)
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct State {
@@ -170,6 +179,12 @@ pub(crate) fn load_state() -> Result<State> {
 }
 
 pub(crate) fn record() -> Result<Recording> {
+    let home = paths::home_dir().ok();
+    let claude_sessions = home.as_ref().map(|h| h.join(".claude/sessions"));
+    let agy_presence = home
+        .as_ref()
+        .and_then(|h| fs::canonicalize(h.join(".gemini/antigravity-cli/presence")).ok());
+
     let mut windows: Vec<Window> = hypr::query_windows()?
         .into_iter()
         .filter_map(|window| {
@@ -183,7 +198,13 @@ pub(crate) fn record() -> Result<Recording> {
                         title: None,
                         cwd: shell
                             .and_then(|shell| fs::read_link(format!("/proc/{shell}/cwd")).ok()),
-                        session: shell.and_then(terminal_session),
+                        session: shell.and_then(|shell| {
+                            terminal_session(
+                                shell,
+                                claude_sessions.as_deref(),
+                                agy_presence.as_deref(),
+                            )
+                        }),
                     }
                 }
                 Relaunch::Whole => Window {
@@ -230,21 +251,24 @@ fn children(pid: i64) -> Vec<i64> {
 /// the latest session in the directory, not this one); Antigravity holds an
 /// open fd on `presence/<id>.lock` strictly for the top-level interactive
 /// conversation, unlike `conversations/*.db` which subagents also open.
-fn terminal_session(shell: i64) -> Option<TerminalSession> {
-    let home = paths::home_dir().ok()?;
-    let claude_sessions = home.join(".claude/sessions");
-    let agy_presence = fs::canonicalize(home.join(".gemini/antigravity-cli/presence")).ok();
-
+fn terminal_session(
+    shell: i64,
+    claude_sessions: Option<&Path>,
+    agy_presence: Option<&Path>,
+) -> Option<TerminalSession> {
     let mut visited = HashSet::new();
     let mut queue = VecDeque::from(children(shell));
     while let Some(pid) = queue.pop_front() {
         if !visited.insert(pid) {
             continue;
         }
-        if let Some(id) = claude_session(&claude_sessions, pid) {
+        if let Some(sessions_dir) = claude_sessions
+            && let Some(id) = claude_session(sessions_dir, pid)
+        {
             return Some(TerminalSession::Claude(id));
         }
-        if let Some(presence_dir) = agy_presence.as_deref()
+        if let Some(presence_dir) = agy_presence
+            && is_agy_process(pid)
             && let Some(id) = agy_session(&PathBuf::from(format!("/proc/{pid}/fd")), presence_dir)
         {
             return Some(TerminalSession::Agy(id));
@@ -252,6 +276,14 @@ fn terminal_session(shell: i64) -> Option<TerminalSession> {
         queue.extend(children(pid));
     }
     None
+}
+
+fn is_agy_process(pid: i64) -> bool {
+    let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) else {
+        return false;
+    };
+    let comm = comm.trim();
+    comm == "agy" || comm == ".agy-wrapped" || comm.starts_with("antigravity")
 }
 
 fn claude_session(sessions_dir: &Path, pid: i64) -> Option<String> {

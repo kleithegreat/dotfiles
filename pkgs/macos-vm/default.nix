@@ -1,5 +1,6 @@
 {
-  writeShellApplication,
+  lib,
+  writeShellScriptBin,
   runCommand,
   fetchFromGitHub,
   qemu-reims-vgpu,
@@ -24,17 +25,14 @@ let
     install -D --mode=444 ${osxKvm}/fetch-macOS-v2.py "$out/fetch-macOS.py"
   '';
 in
-writeShellApplication {
-  name = "macos-vm";
+writeShellScriptBin "macos-vm" /* bash */ ''
+  set -o errexit
+  set -o nounset
+  set -o pipefail
 
-  runtimeInputs = [
-    qemu-reims-vgpu
-    dmg2img
-    python3
-  ];
+  export PATH="${lib.strings.makeBinPath [ qemu-reims-vgpu dmg2img python3 ]}:$PATH"
 
-  text = /* bash */ ''
-    boot=${bootFiles}
+  boot=${bootFiles}
 
     # Guest state, never in the store (docs/macos-vm.md).
     state="''${MACOS_VM_DIR:-$HOME/vm/macos}"
@@ -178,5 +176,4 @@ writeShellApplication {
       run) cmd_run "$@" ;;
       *) usage; exit 1 ;;
     esac
-  '';
-}
+''

@@ -16,13 +16,14 @@ final: prev: {
   };
   helium = final.callPackage ../pkgs/helium { };
   # A field code cannot survive the dispatch string; see docs/hyprland.md.
-  hypr-exec = final.writeShellApplication {
-    name = "hypr-exec";
-    text = /* bash */ ''
-      cmd=$(printf '%q ' "$@")
-      hyprctl dispatch "hl.dsp.exec_cmd([==[$cmd]==])"
-    '';
-  };
+  hypr-exec = final.writeShellScriptBin "hypr-exec" /* bash */ ''
+    set -o errexit
+    set -o nounset
+    set -o pipefail
+
+    cmd=$(printf '%q ' "$@")
+    hyprctl dispatch "hl.dsp.exec_cmd([==[$cmd]==])"
+  '';
   kernel-oom-notifier = final.callPackage ../pkgs/kernel-oom-notifier { };
   kernelPackagesExtensions = prev.kernelPackagesExtensions ++ [
     (kfinal: kprev: { gpu-unlock = kfinal.callPackage ../pkgs/gpu-unlock { }; })

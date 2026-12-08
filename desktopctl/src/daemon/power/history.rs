@@ -24,6 +24,9 @@ pub(super) trait UPowerDevice {
         timespan: u32,
         resolution: u32,
     ) -> zbus::Result<Vec<(u32, f64, u32)>>;
+
+    #[zbus(property)]
+    fn state(&self) -> zbus::Result<u32>;
 }
 
 pub(super) async fn upower_device(

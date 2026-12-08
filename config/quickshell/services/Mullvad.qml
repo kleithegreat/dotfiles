@@ -185,14 +185,21 @@ QtObject {
         running: true
         command: ["mullvad", "status", "listen"]
         stdout: SplitParser {
-            onRead: root.refresh()
+            onRead: {
+                listenRetry.backoff = 5000;
+                root.refresh();
+            }
         }
         onExited: listenRetry.restart()
     }
 
     readonly property Timer _listenRetry: Timer {
         id: listenRetry
-        interval: 5000
-        onTriggered: listener.running = true
+        property int backoff: 5000
+        interval: backoff
+        onTriggered: {
+            backoff = Math.min(60000, backoff * 2);
+            listener.running = true;
+        }
     }
 }

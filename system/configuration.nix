@@ -10,6 +10,7 @@ let
     "bambu-studio"
     "chatgpt"
     "chatgpt-primary-runtime"
+    "claude-code"
     "copilot-language-server"
     "dd-cli"
     "discord"
@@ -64,6 +65,7 @@ let
     "torch"
     "triton"
   ];
+  allowedUnfree = lib.attrsets.genAttrs allowedUnfreePackageNames (_: true);
 in
 {
   imports = [
@@ -195,7 +197,7 @@ in
     hyprland.flake = inputs.hyprland;
   };
   nixpkgs.config.allowUnfreePredicate = pkg:
-    builtins.elem (lib.getName pkg) allowedUnfreePackageNames;
+    allowedUnfree ? ${lib.getName pkg};
   # Both hosts are sm_86; widening this OOMs libnvshmem (docs/nvidia.md).
   nixpkgs.config.cudaCapabilities = [ "8.6" ];
 

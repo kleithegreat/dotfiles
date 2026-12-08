@@ -5,6 +5,8 @@ import argparse
 import concurrent.futures
 import contextlib
 import fcntl
+import heapq
+import itertools
 import json
 import os
 import re
@@ -67,18 +69,24 @@ class Project:
     def exists(self):
         return self.dir.is_dir()
 
-    def load(self):
+    def load_chunks(self):
         if self.chunks_path.exists():
             with open(self.chunks_path) as f:
                 self.chunks = [json.loads(l) for l in f]
         else:
             self.chunks = []
+
+    def load_nodes(self):
         self.nodes = {}
         if self.nodes_path.exists():
             with open(self.nodes_path) as f:
                 for line in f:
                     n = json.loads(line)
                     self.nodes[(n["l"], n["i"])] = n["text"]
+
+    def load(self):
+        self.load_chunks()
+        self.load_nodes()
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
 
     def save_state(self):
@@ -175,12 +183,23 @@ def role_of(path):
         meta = path.with_suffix(".meta.json")
         return "subagent: " + (json.loads(meta.read_text()).get("description", "") if meta.exists() else "")
     name, kind, entry = "", None, None
-    for _, r in records(path, 0):
-        t = r.get("type")
-        if t in ("agent-name", "custom-title"):
-            name = r.get("agentName") or r.get("customTitle") or name
-        elif t in ("user", "assistant") and entry is None:
-            kind, entry = r.get("sessionKind"), r.get("entrypoint")
+    with open(path, "rb") as f:
+        for raw in f:
+            if not raw.endswith(b"\n"):
+                break
+            need_meta = b"agent-name" in raw or b"custom-title" in raw
+            need_kind = entry is None and (b'"user"' in raw or b'"assistant"' in raw)
+            if not (need_meta or need_kind):
+                continue
+            try:
+                r = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            t = r.get("type")
+            if t in ("agent-name", "custom-title"):
+                name = r.get("agentName") or r.get("customTitle") or name
+            elif t in ("user", "assistant") and entry is None:
+                kind, entry = r.get("sessionKind"), r.get("entrypoint")
     low = name.lower()
     if low.startswith("builder") or kind == "bg":
         return "builder"
@@ -190,8 +209,20 @@ def role_of(path):
 
 
 def claude_events(path, start, full=False):
-    for off, rec in records(path, start):
-        yield off, rec.get("timestamp"), render(rec, full)
+    with open(path, "rb") as f:
+        f.seek(start)
+        off = start
+        for raw in f:
+            if not raw.endswith(b"\n"):
+                break
+            off += len(raw)
+            if b'"user"' not in raw and b'"assistant"' not in raw:
+                continue
+            try:
+                rec = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            yield off, rec.get("timestamp"), render(rec, full)
 
 
 def iso(ms):
@@ -222,12 +253,13 @@ def is_v2(con):
     return con.execute("select 1 from sqlite_master where name = 'session_v2'").fetchone() is not None
 
 
-def opencode_events(db, sid, start, full=False):
+def opencode_events(db, sid, start, full=False, con=None):
     """A GPT session in either of opencode's schemas: a row per step with its content (v2), or per message with parts."""
-    with contextlib.closing(connect(db)) as con:
-        if is_v2(con):
-            for row, ms, kind, data in con.execute("select rowid, time_created, type, data from session_message "
-                                                   "where session_id = ? and rowid > ? order by rowid", (sid, start)):
+    ctx_mgr = contextlib.nullcontext(con) if con is not None else contextlib.closing(connect(db))
+    with ctx_mgr as active_con:
+        if is_v2(active_con):
+            for row, ms, kind, data in active_con.execute("select rowid, time_created, type, data from session_message "
+                                                          "where session_id = ? and rowid > ? order by rowid", (sid, start)):
                 ts, d = iso(ms), json.loads(data)
                 if kind == "assistant" and not d.get("time", {}).get("completed"):
                     return
@@ -244,10 +276,10 @@ def opencode_events(db, sid, start, full=False):
                         out.append(gpt_block("text", ts, text=b.get("text"), full=full))
                 yield row, ts, "\n".join(filter(None, out)) or None
             return
-        for row, mid, ms, data in con.execute("select rowid, id, time_created, data from message "
-                                              "where session_id = ? and rowid > ? order by rowid", (sid, start)):
+        for row, mid, ms, data in active_con.execute("select rowid, id, time_created, data from message "
+                                                     "where session_id = ? and rowid > ? order by rowid", (sid, start)):
             ts, role, out = iso(ms), json.loads(data).get("role"), []
-            for (part,) in con.execute("select data from part where message_id = ? order by id", (mid,)):
+            for (part,) in active_con.execute("select data from part where message_id = ? order by id", (mid,)):
                 b = json.loads(part)
                 st = b.get("state") or {}
                 if b.get("type") == "tool":
@@ -291,14 +323,79 @@ def fields(buf):
     return out
 
 
-def pb(buf, *path, default=b""):
-    """The first value at a path of field numbers through nested protobuf messages, or the default."""
+def _pb_pick(buf, wanted):
+    """Single-pass protobuf scan capturing the first value for each field in `wanted` without slicing skipped bytes."""
+    found = {}
+    i, length, need = 0, len(buf), len(wanted)
+    while i < length:
+        key, i = varint(buf, i)
+        field_num, wire = key >> 3, key & 7
+        if wire == 0:
+            v, i = varint(buf, i)
+        elif wire == 2:
+            n, i = varint(buf, i)
+            if field_num in wanted and field_num not in found:
+                v = buf[i : i + n]
+            else:
+                v = None
+            i += n
+        elif wire in (1, 5):
+            n = 8 if wire == 1 else 4
+            if field_num in wanted and field_num not in found:
+                v = buf[i : i + n]
+            else:
+                v = None
+            i += n
+        else:
+            raise ValueError("wire type")
+        if field_num in wanted and field_num not in found:
+            found[field_num] = v
+            if len(found) == need:
+                break
+    return found
+
+
+def _pb_get(buf, *path, default=b""):
+    """Single-field skip scan along nested protobuf field numbers."""
     for f in path:
+        if not isinstance(buf, (bytes, bytearray, memoryview)):
+            return default
+        i, length, matched = 0, len(buf), False
         try:
-            buf = next(v for k, v in fields(buf) if k == f)
-        except (StopIteration, ValueError, TypeError, IndexError):
+            while i < length:
+                key, i = varint(buf, i)
+                field_num, wire = key >> 3, key & 7
+                if wire == 0:
+                    v, i = varint(buf, i)
+                elif wire == 2:
+                    n, i = varint(buf, i)
+                    if field_num == f:
+                        buf, matched = buf[i : i + n], True
+                        break
+                    i += n
+                    continue
+                elif wire in (1, 5):
+                    n = 8 if wire == 1 else 4
+                    if field_num == f:
+                        buf, matched = buf[i : i + n], True
+                        break
+                    i += n
+                    continue
+                else:
+                    return default
+                if field_num == f:
+                    buf, matched = v, True
+                    break
+        except (ValueError, IndexError):
+            return default
+        if not matched:
             return default
     return buf
+
+
+def pb(buf, *path, default=b""):
+    """The first value at a path of field numbers through nested protobuf messages, or the default."""
+    return _pb_get(buf, *path, default=default)
 
 
 def text_of(b):
@@ -329,50 +426,112 @@ def agy_events(db, start, full=False):
         for idx, status, payload in con.execute("select idx, status, step_payload from steps where idx >= ? order by idx", (start,)):
             if status < 3:
                 return
-            sec = pb(payload, 5, 1, 1, default=None)
+            try:
+                top = _pb_pick(payload, {1, 5})
+            except (ValueError, IndexError, TypeError):
+                top = {}
+            f5 = top.get(5)
+            f5_1 = _pb_get(f5, 1, default=None) if isinstance(f5, (bytes, bytearray, memoryview)) else None
+            ts_fields = _pb_pick(f5_1, {1, 2}) if isinstance(f5_1, (bytes, bytearray, memoryview)) else {}
+            sec = ts_fields.get(1)
             if isinstance(sec, int) and sec > 0:
-                ns = pb(payload, 5, 1, 2, default=0)
+                ns = ts_fields.get(2, 0)
                 ts = iso(sec * 1000 + (ns if isinstance(ns, int) else 0) // 1_000_000)
             else:
                 ts = None
-            kind, out = pb(payload, 1, default=0), None
+            kind, out = top.get(1, 0), None
             if kind == 14:
-                out = f"## PROMPT {stamp(ts)}\n" + cap(text_of(pb(payload, 19, 2)))
+                out = f"## PROMPT {stamp(ts)}\n" + cap(text_of(_pb_get(payload, 19, 2)))
             elif kind == 15:
-                reply = text_of(pb(payload, 20, 1) or pb(payload, 20, 8))
+                f20 = _pb_get(payload, 20, default=b"")
+                f20_fields = _pb_pick(f20, {1, 8}) if f20 else {}
+                reply = text_of(f20_fields.get(1) or f20_fields.get(8, b""))
                 out = f"## GEMINI {stamp(ts)}\n" + cap(reply) if reply.strip() else None
             elif kind == 101:
-                out = f"## PEER {stamp(ts)}\n" + cap(text_of(pb(payload, 114, 2, 10, 1) or pb(payload, 114, 1)))
+                f114 = _pb_get(payload, 114, default=b"")
+                f114_fields = _pb_pick(f114, {1, 2}) if f114 else {}
+                msg = (_pb_get(f114_fields.get(2, b""), 10, 1) if 2 in f114_fields else b"") or f114_fields.get(1, b"")
+                out = f"## PEER {stamp(ts)}\n" + cap(text_of(msg))
             elif kind == 17:
-                out = f"## GEMINI {stamp(ts)}\n" + result_line(text_of(pb(payload, 24, 3, 2)), True, full)
+                out = f"## GEMINI {stamp(ts)}\n" + result_line(text_of(_pb_get(payload, 24, 3, 2)), True, full)
             elif kind == 132:
-                call = pb(payload, 5, 4)
+                f5_fields = _pb_pick(f5, {4}) if isinstance(f5, (bytes, bytearray, memoryview)) else {}
+                call = f5_fields.get(4, b"")
+                call_fields = _pb_pick(call, {2, 3}) if isinstance(call, (bytes, bytearray, memoryview)) else {}
                 try:
-                    args = json.loads(text_of(pb(call, 3)))
+                    args = json.loads(text_of(call_fields.get(3, b"")))
                 except ValueError:
                     args = {}
-                err = text_of(pb(payload, 31, 2))
-                out = (tool_line(text_of(pb(call, 2)), args if isinstance(args, dict) else {}) + "\n"
-                       + result_line(err or text_of(pb(payload, 140, 2, 1)), bool(err), full))
+                rest = _pb_pick(payload, {31, 140})
+                err = text_of(_pb_get(rest.get(31, b""), 2)) if 31 in rest else ""
+                res = "" if err else (text_of(_pb_get(rest.get(140, b""), 2, 1)) if 140 in rest else "")
+                out = (tool_line(text_of(call_fields.get(2, b"")), args if isinstance(args, dict) else {}) + "\n"
+                       + result_line(err or res, bool(err), full))
             yield idx + 1, ts, out
 
 
+def _scan_agy_files():
+    """Group AGY directory entries by `<stem>.db` in one scandir pass: {db_name: (max_mtime, sig)}."""
+    grouped = {}
+    if not AGY.is_dir():
+        return grouped
+    with os.scandir(AGY) as it:
+        for entry in it:
+            name = entry.name
+            idx = name.find(".db")
+            if idx < 0:
+                continue
+            db_name = name[: idx + 3]
+            if not db_name.endswith(".db"):
+                continue
+            st = entry.stat()
+            info = grouped.get(db_name)
+            part = (name, st.st_size, st.st_mtime_ns)
+            if info is None:
+                grouped[db_name] = [st.st_mtime, [part]]
+            else:
+                if st.st_mtime > info[0]:
+                    info[0] = st.st_mtime
+                info[1].append(part)
+    for db_name, info in grouped.items():
+        info[1].sort()
+        info[1] = [list(x) for x in info[1]]
+    return {k: (v[0], v[1]) for k, v in grouped.items()}
+
+
 def agy_sessions(p):
-    """(src, role, session, done) of each Antigravity conversation whose workspace matches a glob of `agy-dirs` (lines of
-    `<directory glob> <role>`), subdirectories included. A conversation is done once its files have idled."""
+    """(src, role, session, done, cache_update) of each Antigravity conversation whose workspace matches a glob of `agy-dirs`
+    (lines of `<directory glob> <role>`), subdirectories included. A conversation is done once its files have idled."""
     dirs = parse_dir_map(p.dir / "agy-dirs")
-    for db in sorted(AGY.glob("*.db")) if dirs else []:
-        try:
-            with contextlib.closing(connect(db)) as con:
-                meta = con.execute("select data from trajectory_metadata_blob").fetchone()
-        except (sqlite3.Error, OSError) as e:
-            print(f"ctx: skipping {db}: {e}", file=sys.stderr)
-            continue
-        directory = text_of(pb(meta[0], 1, 1)).removeprefix("file://") if meta else ""
+    if not dirs:
+        return
+    cache = p.state.setdefault("agy_cache", {})
+    grouped = _scan_agy_files()
+    now = time.time()
+    for db_name in sorted(grouped):
+        mtime, sig = grouped[db_name]
+        db = AGY / db_name
+        src = f"agy:{db}"
+        done = now - mtime > IDLE
+        cached = cache.get(src)
+        sig_match = cached is not None and cached[0] == sig
+        if sig_match:
+            directory = cached[1]
+        else:
+            try:
+                with contextlib.closing(connect(db)) as con:
+                    meta = con.execute("select data from trajectory_metadata_blob").fetchone()
+            except (sqlite3.Error, OSError) as e:
+                print(f"ctx: skipping {db}: {e}", file=sys.stderr)
+                continue
+            directory = text_of(_pb_get(meta[0], 1, 1)).removeprefix("file://") if meta else ""
         role = next((r for d, r in dirs if fnmatch(directory, d) or fnmatch(directory, d + "/*")), None)
+        if sig_match and len(cached) >= 4 and cached[2] == role and cached[3] == done:
+            continue
         if role:
-            mtime = max(f.stat().st_mtime for f in AGY.glob(db.name + "*"))
-            yield f"agy:{db}", role, db.stem, time.time() - mtime > IDLE
+            yield src, role, db.stem, done, [sig, directory, role, done]
+        else:
+            cache[src] = [sig, directory, None, done]
 
 
 def events_of(src, start, full=False):
@@ -385,9 +544,13 @@ def events_of(src, start, full=False):
 
 
 def opencode_sessions(p):
-    """(src, role, done) of each session in a directory that `opencode-dirs` (lines of `<directory> <role>`) assigns."""
+    """(src, role, sid, done, events_factory, cache_update) of each session in a directory that `opencode-dirs` assigns."""
     dirs = parse_dir_map(p.dir / "opencode-dirs")
-    for db in sorted(OPENCODE.glob("opencode*.db")) if dirs else []:
+    if not dirs:
+        return
+    cache = p.state.setdefault("opencode_cache", {})
+    now = time.time()
+    for db in sorted(OPENCODE.glob("opencode*.db")):
         matches = []
         try:
             with contextlib.closing(connect(db)) as con:
@@ -395,13 +558,21 @@ def opencode_sessions(p):
                 rows = con.execute(f"select id, directory, time_updated from {'session_v2' if v2 else 'session'}").fetchall()
                 for sid, directory, updated in rows:
                     role = next((r for d, r in dirs if directory == d or directory.startswith(d + "/")), None)
-                    if role:
-                        last = v2 and con.execute("select type from session_message where session_id = ? order by rowid desc limit 1", (sid,)).fetchone()
-                        matches.append((f"opencode:{db}:{sid}", role, sid, (last and last[0] == "idle") or time.time() - updated / 1000 > IDLE))
+                    if not role:
+                        continue
+                    src = f"opencode:{db}:{sid}"
+                    last = v2 and con.execute("select type from session_message where session_id = ? order by rowid desc limit 1", (sid,)).fetchone()
+                    done = bool((last and last[0] == "idle") or now - updated / 1000 > IDLE)
+                    cached = cache.get(src)
+                    if cached is not None and cached == [updated, done]:
+                        continue
+                    matches.append((src, role, sid, done, [updated, done]))
+                for src, role, sid, done, cu in matches:
+                    start = p.state.get(src, 0)
+                    yield src, role, sid, done, list(opencode_events(str(db), sid, start, con=con)), cu
         except (sqlite3.Error, OSError) as e:
             print(f"ctx: skipping {db}: {e}", file=sys.stderr)
             continue
-        yield from matches
 
 
 def chunk(events, start, ended):
@@ -431,9 +602,10 @@ def index(p, ended):
     """Append every newly finalized chunk, ordered by end time; tiny one-off sessions are skipped."""
     new = []
 
-    def take(src, session, role, done):
+    def take(src, session, role, done, events=None):
         start = p.state.get(src, 0)
-        chunks, reached = chunk(events_of(src, start), start, done)
+        ev = events if events is not None else events_of(src, start)
+        chunks, reached = chunk(ev, start, done)
         if start == 0 and done and sum(len(c["text"]) for c in chunks) < 2_000:
             chunks = []
         who = role() if chunks and callable(role) else role
@@ -445,7 +617,7 @@ def index(p, ended):
     for path in sorted([*p.src.glob("*.jsonl"), *p.src.glob("*/subagents/*.jsonl")]):
         src, st = str(path), path.stat()
         if st.st_size > p.state.get(src, 0):
-            take(src, path.stem, lambda: role_of(path), src in ended or time.time() - st.st_mtime > IDLE)
+            take(src, path.stem, lambda path=path: role_of(path), src in ended or time.time() - st.st_mtime > IDLE)
     done_imports = p.state.setdefault("imports_done", {})
     for path in sorted((p.dir / "imports").glob("*.json")):
         src, st = str(path), path.stat()
@@ -453,10 +625,14 @@ def index(p, ended):
         if done_imports.get(src) != sig:
             take(src, path.stem, "webchat", True)
             done_imports[src] = sig
-    for src, role, sid, done in opencode_sessions(p):
+    opencode_cache = p.state.setdefault("opencode_cache", {})
+    for src, role, sid, done, events, cu in opencode_sessions(p):
+        take(src, sid, role, done, events=events)
+        opencode_cache[src] = cu
+    agy_cache = p.state.setdefault("agy_cache", {})
+    for src, role, sid, done, cu in agy_sessions(p):
         take(src, sid, role, done)
-    for src, role, sid, done in agy_sessions(p):
-        take(src, sid, role, done)
+        agy_cache[src] = cu
     new.sort(key=lambda c: c["t1"] or "")
     p.append_chunks(new)
     p.save_state()
@@ -575,10 +751,31 @@ def parse_ref(s):
     return l, start >> l
 
 
-def line(p, l, i):
+def _node_roles(p, l, i, cache):
+    key = (l, i)
+    got = cache.get(key)
+    if got is not None:
+        return got
+    if l == 0:
+        s = i
+        got = frozenset((p.chunks[s]["role"],)) if s < len(p.chunks) else frozenset()
+    else:
+        s, n = span(l, i)
+        if s >= len(p.chunks):
+            got = frozenset()
+        else:
+            got = _node_roles(p, l - 1, 2 * i, cache) | _node_roles(p, l - 1, 2 * i + 1, cache)
+    cache[key] = got
+    return got
+
+
+def line(p, l, i, roles_cache=None):
     s, n = span(l, i)
     a, b = p.chunks[s], p.chunks[min(s + n, len(p.chunks)) - 1]
-    roles = sorted({c["role"] for c in p.chunks[s : s + n]})
+    if roles_cache is not None:
+        roles = sorted(_node_roles(p, l, i, roles_cache))
+    else:
+        roles = sorted({c["role"] for c in p.chunks[s : s + n]})
     head = f"[{ref(l, i)}] {stamp(a['t0'])} → {stamp(b['t1'])} {','.join(roles)}"
     if l == 0:
         head += f" {a['session'][:8]}"
@@ -604,22 +801,70 @@ def roots(count):
 
 def view(p, budget):
     """Expand first the node nearest the end in units of its own size, as uniichat merges, so detail fades with age."""
-    frontier = [n for r in roots(len(p.chunks)) for n in cover(p, *r)]
-    size = lambda ns: sum(len(line(p, *n)) + 1 for n in ns)
-    total = size(frontier)
-    while True:
-        due = sorted(((len(p.chunks) - (i + 1 << l)) / (1 << l), -l, k) for k, (l, i) in enumerate(frontier)
-                     if l and (l - 1, 2 * i) in p.nodes and (l - 1, 2 * i + 1) in p.nodes)
-        for _, _, k in due:
-            l, i = frontier[k]
-            kids = [(l - 1, 2 * i), (l - 1, 2 * i + 1)]
-            grow = size(kids) - size([frontier[k]])
-            if total + grow <= budget:
-                frontier[k : k + 1] = kids
-                total += grow
-                break
+    n_chunks = len(p.chunks)
+    frontier = [n for r in roots(n_chunks) for n in cover(p, *r)]
+    roles_cache = {}
+    len_cache = {}
+
+    def node_cost(n):
+        c = len_cache.get(n)
+        if c is None:
+            c = len(line(p, *n, roles_cache=roles_cache)) + 1
+            len_cache[n] = c
+        return c
+
+    total = sum(node_cost(n) for n in frontier)
+    # Linked frontier via parallel dicts/arrays keyed by unique node tuple (l, i):
+    # each expansion replaces node `n` in-place with its two children, preserving exact priority order.
+    nxt = {}
+    prv = {}
+    head = frontier[0] if frontier else None
+    for idx, node in enumerate(frontier):
+        prv[node] = frontier[idx - 1] if idx > 0 else None
+        nxt[node] = frontier[idx + 1] if idx + 1 < len(frontier) else None
+
+    def priority(node):
+        l, i = node
+        return ((n_chunks - ((i + 1) << l)) / (1 << l), -l, i << l)
+
+    heap = []
+    for node in frontier:
+        l, i = node
+        if l and (l - 1, 2 * i) in p.nodes and (l - 1, 2 * i + 1) in p.nodes:
+            heapq.heappush(heap, (priority(node), node))
+
+    while heap:
+        _, node = heapq.heappop(heap)
+        if node not in nxt:
+            continue
+        l, i = node
+        kids = [(l - 1, 2 * i), (l - 1, 2 * i + 1)]
+        grow = node_cost(kids[0]) + node_cost(kids[1]) - node_cost(node)
+        if total + grow > budget:
+            continue
+        total += grow
+        before = prv.pop(node)
+        after = nxt.pop(node)
+        k0, k1 = kids
+        if before is None:
+            head = k0
         else:
-            return frontier
+            nxt[before] = k0
+        prv[k0], nxt[k0] = before, k1
+        prv[k1], nxt[k1] = k0, after
+        if after is not None:
+            prv[after] = k1
+        for k in kids:
+            kl, ki = k
+            if kl and (kl - 1, 2 * ki) in p.nodes and (kl - 1, 2 * ki + 1) in p.nodes:
+                heapq.heappush(heap, (priority(k), k))
+
+    out = []
+    cur = head
+    while cur is not None:
+        out.append(cur)
+        cur = nxt[cur]
+    return out
 
 
 # ── Commands ───────────────────────────────────────────────────
@@ -652,17 +897,30 @@ def cmd_view(p, args):
         print(line(p, *n) + "\n")
 
 
+def _read_chunk_slice(p, start, count):
+    if not p.chunks_path.exists():
+        return []
+    with open(p.chunks_path) as f:
+        return [json.loads(raw) for raw in itertools.islice(f, start, start + count)]
+
+
 def cmd_zoom(p, args):
-    p.load()
     l, i = parse_ref(args.ref)
-    if span(l, i)[0] >= len(p.chunks):
-        sys.exit(f"ctx: no node {args.ref}")
+    s, n = span(l, i)
     if l > 0:
+        p.load_nodes()
+        slice_chunks = _read_chunk_slice(p, s, n)
+        if not slice_chunks:
+            sys.exit(f"ctx: no node {args.ref}")
+        p.chunks = [None] * s + slice_chunks
         for k in (2 * i, 2 * i + 1):
             if span(l - 1, k)[0] < len(p.chunks):
                 print(line(p, l - 1, k) + "\n")
         return
-    c = p.chunks[i]
+    found = _read_chunk_slice(p, i, 1)
+    if not found:
+        sys.exit(f"ctx: no node {args.ref}")
+    c = found[0]
     print(f"[{args.ref}] {header(c)} {c['src']}\n")
     if args.full:
         a, b = c["off"]
@@ -676,14 +934,21 @@ def cmd_zoom(p, args):
 
 
 def cmd_grep(p, args):
-    p.load()
+    if not p.chunks_path.exists():
+        return
     rx = re.compile(args.regex, re.I)
-    for c in p.chunks:
-        hits = [l for l in c["text"].splitlines() if rx.search(l)]
-        if hits:
-            print(f"[{c['i']}+1] {header(c)}")
-            for h in hits[: args.max]:
-                print("   " + oneline(h, 240))
+    rx_any = re.compile(args.regex, re.I | re.M)
+    with open(p.chunks_path) as f:
+        for raw in f:
+            c = json.loads(raw)
+            text = c["text"]
+            if not rx_any.search(text):
+                continue
+            hits = [l for l in text.splitlines() if rx.search(l)]
+            if hits:
+                print(f"[{c['i']}+1] {header(c)}")
+                for h in hits[: args.max]:
+                    print("   " + oneline(h, 240))
 
 
 def cmd_hook(_, args):

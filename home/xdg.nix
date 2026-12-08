@@ -74,14 +74,15 @@ let
     "org.pwmt.zathura-ps.desktop"
     "code-url-handler.desktop"
   ];
+  hiddenDesktopFile = pkgs.writeText "hidden.desktop" ''
+    [Desktop Entry]
+    Hidden=true
+  '';
   hiddenDesktopEntries =
     hiddenDesktopFiles
     |> map (name: {
       name = "applications/${name}";
-      value.text = ''
-        [Desktop Entry]
-        Hidden=true
-      '';
+      value.source = hiddenDesktopFile;
     })
     |> lib.listToAttrs;
 in

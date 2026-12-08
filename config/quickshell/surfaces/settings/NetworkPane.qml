@@ -13,8 +13,12 @@ Ui.Pane {
     Component.onCompleted: {
         Sys.Network.scan();
         Sys.Mullvad.loadRelays();
+        Sys.Tailscale.watch();
     }
-    Component.onDestruction: Sys.Network.stopScan()
+    Component.onDestruction: {
+        Sys.Network.stopScan();
+        Sys.Tailscale.unwatch();
+    }
 
     Connections {
         target: Sys.Network

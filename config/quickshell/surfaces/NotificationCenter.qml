@@ -10,6 +10,12 @@ Drawer {
     shown: state.isOpen("notifications")
     panelHeight: Math.min(520, Math.max(136, header.height + Metrics.s3 + column.implicitHeight + Metrics.panelInset * 2))
 
+    onShownChanged: Sys.Notifications.restampActive = shown
+    Component.onDestruction: {
+        if (shown)
+            Sys.Notifications.restampActive = false;
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: Metrics.s3

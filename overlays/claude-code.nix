@@ -1,13 +1,6 @@
 # Model-support releases reach master first; a repo-local npm pin broke against the moving builder.
 { nixpkgs-claude }:
 
-final: _prev:
-let
-  claudePkgs = import nixpkgs-claude {
-    inherit (final.stdenv.hostPlatform) system;
-    config.allowUnfreePredicate = pkg: nixpkgs-claude.lib.getName pkg == "claude-code";
-  };
-in
-{
-  inherit (claudePkgs) claude-code;
+final: _prev: {
+  claude-code = final.callPackage "${nixpkgs-claude}/pkgs/by-name/cl/claude-code/package.nix" { };
 }

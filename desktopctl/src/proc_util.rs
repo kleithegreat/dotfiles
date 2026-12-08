@@ -6,21 +6,40 @@ pub(crate) struct ProcessInfo {
 }
 
 pub(crate) fn find_processes(exact_name: &str) -> Vec<ProcessInfo> {
+    find_matching_processes(exact_name, None, true)
+}
+
+pub(crate) fn find_first_pid(exact_name: &str) -> Option<u32> {
+    find_matching_processes(exact_name, Some(1), false)
+        .into_iter()
+        .next()
+        .map(|info| info.pid)
+}
+
+fn find_matching_processes(
+    exact_name: &str,
+    limit: Option<usize>,
+    need_args: bool,
+) -> Vec<ProcessInfo> {
     let Ok(entries) = fs::read_dir("/proc") else {
         return Vec::new();
     };
-
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
-            read_matching_process(pid, &entry.path(), exact_name)
-        })
-        .collect()
-}
-
-pub(crate) fn is_process_running(exact_name: &str) -> bool {
-    !find_processes(exact_name).is_empty()
+    let wrapped_name = format!(".{exact_name}-wrapped");
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else {
+            continue;
+        };
+        if let Some(info) =
+            read_matching_process_with_wrapped(&entry.path(), pid, exact_name, &wrapped_name, need_args)
+        {
+            found.push(info);
+            if limit.is_some_and(|max| found.len() >= max) {
+                break;
+            }
+        }
+    }
+    found
 }
 
 pub(crate) fn signal_processes(exact_name: &str, signal: libc::c_int) -> crate::Result<usize> {
@@ -58,7 +77,19 @@ fn file_name_str(path: &Path) -> Option<&str> {
     path.file_name().and_then(|name| name.to_str())
 }
 
+#[cfg(test)]
 fn read_matching_process(pid: u32, proc_dir: &Path, exact_name: &str) -> Option<ProcessInfo> {
+    let wrapped_name = format!(".{exact_name}-wrapped");
+    read_matching_process_with_wrapped(proc_dir, pid, exact_name, &wrapped_name, true)
+}
+
+fn read_matching_process_with_wrapped(
+    proc_dir: &Path,
+    pid: u32,
+    exact_name: &str,
+    wrapped_name: &str,
+    need_args: bool,
+) -> Option<ProcessInfo> {
     let stat = fs::read_to_string(proc_dir.join("stat")).ok()?;
     let open = stat.find('(')?;
     let close = stat.rfind(')')?;
@@ -70,24 +101,26 @@ fn read_matching_process(pid: u32, proc_dir: &Path, exact_name: &str) -> Option<
     }
 
     // Nix wrappers (`makeWrapper`/`makeCWrapper`) exec `.{name}-wrapped`, which Linux truncates to 15 bytes in `stat`.
-    let wrapped_name = format!(".{exact_name}-wrapped");
     let (is_wrapped, truncated) = if let Some(truncated) = comm_matches(comm, exact_name) {
         (false, truncated)
-    } else if let Some(truncated) = comm_matches(comm, &wrapped_name) {
-        (true, truncated)
     } else {
-        return None;
+        let truncated = comm_matches(comm, wrapped_name)?;
+        (true, truncated)
     };
 
-    let args = read_cmdline(proc_dir);
+    let args = if truncated || need_args {
+        read_cmdline(proc_dir)
+    } else {
+        Vec::new()
+    };
     if truncated {
         let arg0_name = args.first().and_then(|arg0| file_name_str(Path::new(arg0)));
         let exe_target = fs::read_link(proc_dir.join("exe")).ok();
         let exe_name = exe_target.as_deref().and_then(file_name_str);
         let matches = if is_wrapped {
             arg0_name == Some(exact_name)
-                || arg0_name == Some(wrapped_name.as_str())
-                || exe_name == Some(wrapped_name.as_str())
+                || arg0_name == Some(wrapped_name)
+                || exe_name == Some(wrapped_name)
         } else {
             arg0_name == Some(exact_name) || exe_name == Some(exact_name)
         };

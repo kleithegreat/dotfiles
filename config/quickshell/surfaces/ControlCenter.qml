@@ -12,6 +12,25 @@ Drawer {
     shown: state.isOpen("control")
     contentHeight: stack.implicitHeight
 
+    property bool _watchingTailscale: false
+
+    onShownChanged: {
+        if (shown && !_watchingTailscale) {
+            _watchingTailscale = true;
+            Sys.Tailscale.watch();
+        } else if (!shown && _watchingTailscale) {
+            _watchingTailscale = false;
+            Sys.Tailscale.unwatch();
+        }
+    }
+
+    Component.onDestruction: {
+        if (_watchingTailscale) {
+            _watchingTailscale = false;
+            Sys.Tailscale.unwatch();
+        }
+    }
+
     ColumnLayout {
         id: stack
         anchors.left: parent.left

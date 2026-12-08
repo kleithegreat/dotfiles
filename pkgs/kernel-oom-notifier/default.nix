@@ -1,16 +1,20 @@
 {
+  lib,
   coreutils,
   libnotify,
   systemd,
   util-linux,
-  writeShellApplication,
+  writeShellScriptBin,
 }:
 
-writeShellApplication {
-  name = "kernel-oom-notifier";
-  runtimeInputs = [ coreutils libnotify systemd util-linux ];
-  text = /* bash */ ''
-    notify_user=kevin
+writeShellScriptBin "kernel-oom-notifier" /* bash */ ''
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+
+  export PATH="${lib.strings.makeBinPath [ coreutils libnotify systemd util-linux ]}:$PATH"
+
+  notify_user=kevin
     notify_uid="$(id --user "$notify_user")"
 
     journalctl --dmesg --follow --output=cat --since=now | while IFS= read -r line; do
@@ -54,5 +58,4 @@ writeShellApplication {
             "$line" || true
       fi
     done
-  '';
-}
+''

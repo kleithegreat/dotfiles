@@ -4,18 +4,21 @@ mod processes;
 use crate::daemon::{
     SnapshotSlot, SubsystemHealth, focus::DesktopResolver, monitors::SharedPanelHz, server::Events,
 };
+use futures_util::StreamExt;
 use rusqlite::{Connection, params};
 use std::{
     fs, io,
     path::{Path, PathBuf},
     str::FromStr,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{sync::watch, time::MissedTickBehavior};
 
 const PERIOD: Duration = Duration::from_secs(5);
 const SUMMARY_PERIOD: Duration = Duration::from_secs(60);
+const PRUNE_PERIOD: Duration = Duration::from_secs(3600);
+const UENERGY_DISCHARGING: u32 = 2;
 const RAPL_DOMAINS: [&str; 4] = ["psys", "package-0", "core", "uncore"];
 
 #[zbus::proxy(
@@ -93,13 +96,19 @@ impl Sources {
         })
     }
 
-    fn read(&self) -> io::Result<Reading> {
+    fn is_discharging(&self) -> io::Result<bool> {
+        Ok(read_trimmed(&self.battery.join("status"))? == "Discharging")
+    }
+
+    fn read(&self, prev_procs: Option<&processes::Snapshot>) -> io::Result<Option<Reading>> {
+        if !self.is_discharging()? {
+            return Ok(None);
+        }
         let current_ua: f64 = read_number(&self.battery.join("current_now"))?;
         let voltage_uv: f64 = read_number(&self.battery.join("voltage_now"))?;
-        let discharging = read_trimmed(&self.battery.join("status"))? == "Discharging";
-        Ok(Reading {
+        Ok(Some(Reading {
             boottime: boottime(),
-            discharging,
+            discharging: true,
             battery_w: current_ua * voltage_uv / 1e12,
             charge_uah: read_number(&self.battery.join("charge_now"))?,
             energy: self.counters.each_ref().map(|counter| {
@@ -110,12 +119,8 @@ impl Sources {
                 })
             }),
             cpu: parse_cpu_times(&fs::read_to_string("/proc/stat")?),
-            processes: if discharging {
-                processes::snapshot()
-            } else {
-                Default::default()
-            },
-        })
+            processes: processes::snapshot(prev_procs),
+        }))
     }
 
     fn backlight(&self) -> Option<f64> {
@@ -162,6 +167,14 @@ pub async fn run(
         },
         None => None,
     };
+    let mut cached_profile = match &profiles {
+        Some(proxy) => proxy.active_profile().await.ok(),
+        None => None,
+    };
+    let mut profile_stream = match &profiles {
+        Some(proxy) => Some(proxy.receive_active_profile_changed().await),
+        None => None,
+    };
     let battery = sources
         .battery
         .file_name()
@@ -177,36 +190,98 @@ pub async fn run(
         },
         None => None,
     };
+    let mut state_stream = match &device {
+        Some(dev) => Some(dev.receive_state_changed().await),
+        None => None,
+    };
     let mut connection = init_db()?;
     let mut ticks = tokio::time::interval(PERIOD);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut summaries = tokio::time::interval(SUMMARY_PERIOD);
     summaries.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut last_prune = Instant::now() - PRUNE_PERIOD;
+    let mut discharging = tokio::task::block_in_place(|| sources.is_discharging()).unwrap_or(false);
     let mut previous: Option<Reading> = None;
     health.set_running("power sampler");
 
     loop {
+        let mut take_sample = false;
         tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
                     return Ok(());
                 }
             }
+            profile_evt = async {
+                match profile_stream.as_mut() {
+                    Some(stream) => stream.next().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match profile_evt {
+                    Some(change) => {
+                        if let Ok(val) = change.get().await {
+                            cached_profile = Some(val);
+                        }
+                    }
+                    None => profile_stream = None,
+                }
+                continue;
+            }
+            state_evt = async {
+                match state_stream.as_mut() {
+                    Some(stream) => stream.next().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match state_evt {
+                    Some(change) => {
+                        if let Ok(state) = change.get().await {
+                            let now_discharging = state == UENERGY_DISCHARGING;
+                            if now_discharging != discharging {
+                                discharging = now_discharging;
+                                if discharging {
+                                    ticks.reset();
+                                    take_sample = true;
+                                } else {
+                                    previous = None;
+                                }
+                            }
+                        }
+                    }
+                    None => state_stream = None,
+                }
+                if !take_sample {
+                    continue;
+                }
+            }
             _ = summaries.tick() => {
+                if !discharging && state_stream.is_none() {
+                    discharging = tokio::task::block_in_place(|| sources.is_discharging()).unwrap_or(false);
+                    if discharging {
+                        ticks.reset();
+                    }
+                }
                 let points = match &device {
                     Some(device) => history::charge_points(device).await,
                     None => Vec::new(),
                 };
                 let now = chrono::Utc::now().timestamp();
-                if let Err(error) = tokio::task::block_in_place(|| prune_old_samples(&mut connection, now)) {
-                    tracing::warn!(error = %error, "power retention prune failed");
+                if last_prune.elapsed() >= PRUNE_PERIOD {
+                    if let Err(error) = tokio::task::block_in_place(|| prune_old_samples(&mut connection, now)) {
+                        tracing::warn!(error = %error, "power retention prune failed");
+                    } else {
+                        last_prune = Instant::now();
+                    }
                 }
                 match tokio::task::block_in_place(|| history::summary(&connection, &resolver, &points, now))
                     .and_then(|summary| Ok(serde_json::to_value(summary)?))
                 {
                     Ok(summary) => {
-                        history.store(summary.clone());
-                        events.publish("power.changed", summary);
+                        if history.latest().as_ref() != Some(&summary) {
+                            history.store(summary.clone());
+                            events.publish("power.changed", summary);
+                        }
                         health.set_running("power sampler");
                     }
                     Err(error) => {
@@ -216,12 +291,27 @@ pub async fn run(
                 }
                 continue;
             }
-            _ = ticks.tick() => {}
+            _ = ticks.tick(), if discharging => {
+                take_sample = true;
+            }
         }
 
-        let current_result = tokio::task::block_in_place(|| sources.read());
+        if !take_sample {
+            continue;
+        }
+
+        let prev_procs = previous.as_ref().map(|prev| &prev.processes);
+        let current_result = tokio::task::block_in_place(|| sources.read(prev_procs));
         let current = match current_result {
-            Ok(reading) => reading,
+            Ok(Some(reading)) => {
+                discharging = true;
+                reading
+            }
+            Ok(None) => {
+                discharging = false;
+                previous = None;
+                continue;
+            }
             Err(error) => {
                 tracing::warn!(error = %error, "power reading failed");
                 health.set_degraded("power sampler", error.to_string());
@@ -232,9 +322,10 @@ pub async fn run(
         let sample = previous
             .as_ref()
             .and_then(|prev| Sample::between(prev, &current));
-        let profile = match (&sample, &profiles) {
-            (Some(_), Some(proxy)) => proxy.active_profile().await.ok(),
-            _ => None,
+        let profile = if sample.is_some() {
+            cached_profile.clone()
+        } else {
+            None
         };
         let hz = panel_hz.lock().ok().and_then(|value| *value);
         tokio::task::block_in_place(|| -> crate::Result<()> {

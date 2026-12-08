@@ -1,5 +1,10 @@
 use serde_json::Value;
-use std::{fs, process::Command};
+use std::{
+    collections::HashMap,
+    fs,
+    process::Command,
+    sync::{Mutex, OnceLock},
+};
 
 /// JetBrains Mono's `sxHeight / unitsPerEm` (`550 / 1000`), used as the reference so
 /// the default monospace family scales by `1.0`.
@@ -348,10 +353,28 @@ pub fn scale_from_x_height_ratio(ratio: f64) -> f64 {
 /// Fontconfig resolves for it; falls back to `MonoFontMetrics::default()` if
 /// missing or unreadable.
 pub fn mono_font_metrics(family: &str) -> MonoFontMetrics {
+    static CACHE: OnceLock<Mutex<HashMap<String, MonoFontMetrics>>> = OnceLock::new();
+
     let trimmed = family.trim();
     if trimmed.is_empty() {
         return MonoFontMetrics::default();
     }
+
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(&metrics) = guard.get(trimmed)
+    {
+        return metrics;
+    }
+
+    let metrics = compute_mono_font_metrics(trimmed);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(trimmed.to_owned(), metrics);
+    }
+    metrics
+}
+
+fn compute_mono_font_metrics(trimmed: &str) -> MonoFontMetrics {
 
     let Ok(output) = Command::new("fc-match")
         .args(["--format=%{family}\t%{file}", &escape_fc_pattern(trimmed)])

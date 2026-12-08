@@ -65,5 +65,3 @@ From [delusional prompts session](conversation://db32bda4-9432-421f-a6ce-54a7779
 
 - [ ] Find all implicit invariants across the repo and formally prove them or
       produce counterexamples.
-- [ ] Profile and make hot paths drastically faster (`desktopctl`, Nix eval,
-      `pkgs/ctx`, Quickshell).
