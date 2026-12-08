@@ -31,22 +31,7 @@ for name in [
     "Comic Code Ligatures Bold Italic.otf",
 ]:
     f = fontforge.open(os.path.join(src_dir, name))
-    old_w, new_w = 620, 650
-    dx = (new_w - old_w) / 2.0
-    sx = new_w / old_w
-    for g in f.glyphs():
-        if g.width <= 0:
-            continue
-        if (0x2500 <= g.unicode <= 0x259F) or any(tok in g.glyphname for tok in (".ini", ".med", ".fin")):
-            g.transform((sx, 0, 0, 1.0, 0, 0))
-        elif "_" in g.glyphname or g.glyphname == "slash.left":
-            if g.glyphname.count("_") == 2:
-                g.transform((1.0, 0, 0, 1.0, -dx, 0))
-        else:
-            g.transform((1.0, 0, 0, 1.0, dx, 0))
-        g.width = new_w
-
-    # 1000/-270 (1.27 * UPM) keeps ceil(asc)-floor(desc) == round(tot) == 19 px at 11 pt while widening horizontal advance to 650.
+    # 1000/-270 (1.27 * UPM) adds vertical breathing room while keeping ceil(asc)-floor(desc) == round(tot) == 19 px at 11 pt.
     f.hhea_ascent = 1000
     f.hhea_ascent_add = 0
     f.hhea_descent = -270
