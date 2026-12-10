@@ -83,3 +83,11 @@ upstream maps the key.
 An app installed later shows its raw class until a daemon restart (the data is
 fine). A wrong label for an installed app means its `StartupWMClass` or file
 stem doesn't match the class Hyprland reports.
+
+### Pausing a `zbus` `MessageStream` deadlocks the shared `system_bus`
+`SocketReader` broadcasts into a 64-message non-overflowing channel per
+`MessageStream` (`DEFAULT_MAX_QUEUED`), so a stream that stops polling during a
+debounce sleep or an outgoing D-Bus call blocks `SocketReader` once 64 signals
+arrive — including the `MethodReturn` reply that stream is awaiting, freezing
+`system_bus` while subsystem health still reads `"running"`. High-volume signal
+streams (such as BlueZ discovery) must drain continuously into a `Notify`.

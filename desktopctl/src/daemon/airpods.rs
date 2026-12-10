@@ -222,15 +222,31 @@ pub async fn run(
     server.at(MONITOR, Monitor(controller.clone())).await?;
     let bus = zbus::fdo::DBusProxy::new(&connection).await?;
     let bluez = bluez_objects_proxy(&connection).await?;
+    let bluez_name: zbus::names::BusName<'_> = BLUEZ.try_into()?;
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(BLUEZ)
         .build()?;
     let mut signals = MessageStream::for_match_rule(rule, &connection, None).await?;
+    // SocketReader uses a 64-item non-overflowing channel; pausing consumption during SETTLE or
+    // D-Bus calls deadlocks the shared system_bus, so drain continuously into `wake` ([[desktopctl]]).
+    let wake = Arc::clone(&controller.wake);
+    let mut drain = tokio::spawn(async move {
+        while let Some(item) = signals.next().await {
+            if item.is_err() {
+                break;
+            }
+            wake.notify_one();
+        }
+    });
     let mut watcher = Watcher::default();
 
     loop {
-        let owner = bus.get_name_owner(BLUEZ.try_into()?).await;
+        let notified = controller.wake.notified();
+        tokio::pin!(notified);
+        let _ = notified.now_or_never();
+
+        let owner = bus.get_name_owner(bluez_name.clone()).await;
         let healthy = match (owner, bluez.get_managed_objects().await) {
             (Ok(owner), Ok(objects)) => {
                 watcher
@@ -246,24 +262,30 @@ pub async fn run(
             }
         };
         tokio::select! {
-            signal = signals.next() => if signal.is_none() {
+            _ = &mut drain => {
+                watcher.drop_link(&controller);
                 return Ok(());
-            },
+            }
             () = controller.wake.notified() => {}
             () = tokio::time::sleep(RETRY), if !healthy => {}
             _ = shutdown.changed() => {
+                drain.abort();
                 watcher.drop_link(&controller);
                 return Ok(());
             }
         }
         tokio::select! {
             () = tokio::time::sleep(SETTLE) => {}
+            _ = &mut drain => {
+                watcher.drop_link(&controller);
+                return Ok(());
+            }
             _ = shutdown.changed() => {
+                drain.abort();
                 watcher.drop_link(&controller);
                 return Ok(());
             }
         }
-        while let Some(Some(_)) = signals.next().now_or_never() {}
     }
 }
 
@@ -531,7 +553,9 @@ fn next_admit_samples(samples: u8, rssi: i16, floor: Option<i16>) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ADMIT_SAMPLES, next_admit_samples};
+    use super::{ADMIT_SAMPLES, flag, manufacturer, next_admit_samples, string, strings};
+    use std::collections::HashMap;
+    use zbus::{OwnedVariant, Variant};
 
     #[test]
     fn a_case_must_come_close_twice_and_then_stays() {
@@ -543,5 +567,46 @@ mod tests {
         assert_eq!(next_admit_samples(second, -70, Some(-48)), ADMIT_SAMPLES);
         assert_eq!(next_admit_samples(first, -70, Some(-48)), 0);
         assert_eq!(next_admit_samples(ADMIT_SAMPLES, -30, None), 0);
+    }
+
+    #[test]
+    fn bluez_properties_decode_from_owned_variants() {
+        let mut device: HashMap<String, OwnedVariant> = HashMap::new();
+        device.insert("Paired".to_owned(), OwnedVariant::from(true));
+        device.insert(
+            "Address".to_owned(),
+            Variant::from("04:9D:05:75:39:12").try_into().unwrap(),
+        );
+        device.insert(
+            "Modalias".to_owned(),
+            Variant::from("bluetooth:v004Cp2014d242F")
+                .try_into()
+                .unwrap(),
+        );
+        device.insert(
+            "UUIDs".to_owned(),
+            Variant::from(vec![crate::airpods::SERVICE_UUID])
+                .try_into()
+                .unwrap(),
+        );
+        let mut mfr = HashMap::<u16, OwnedVariant>::new();
+        mfr.insert(
+            crate::airpods::APPLE,
+            Variant::from(vec![0x07u8, 0x19, 0x07]).try_into().unwrap(),
+        );
+        device.insert("ManufacturerData".to_owned(), OwnedVariant::from(mfr));
+
+        assert!(flag(&device, "Paired"));
+        assert!(!flag(&device, "Connected"));
+        assert_eq!(
+            string(&device, "Address").as_deref(),
+            Some("04:9D:05:75:39:12")
+        );
+        assert_eq!(
+            string(&device, "Modalias").as_deref(),
+            Some("bluetooth:v004Cp2014d242F")
+        );
+        assert_eq!(strings(&device, "UUIDs"), vec![crate::airpods::SERVICE_UUID]);
+        assert_eq!(manufacturer(&device), Some(vec![0x07, 0x19, 0x07]));
     }
 }
