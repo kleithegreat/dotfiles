@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell.Bluetooth as Bluez
+import Quickshell.Io
 
 // bluez's live DBus objects: nothing to poll or parse.
 QtObject {
@@ -16,8 +17,14 @@ QtObject {
 
     readonly property var connected: devices.filter(device => device.connected)
     readonly property var paired: devices.filter(device => device.paired && !device.connected)
-    // Anything unpaired and named. Address-only entries are beacons and clutter.
-    readonly property var discovered: devices.filter(device => !device.paired && device.name !== "" && device.name.replace(/-/g, ":") !== device.address)
+    // Anything unpaired and named. Address-only entries are beacons and clutter;
+    // AirPods also advertise their name over LE before BR/EDR inquiry sets `icon` ([[airpods]]).
+    readonly property var discovered: devices.filter(device =>
+        !device.paired
+        && device.name !== ""
+        && device.name.replace(/-/g, ":") !== device.address
+        && (device.name.indexOf("AirPods") < 0 || device.icon !== "")
+    )
 
     readonly property string label: {
         if (!available)
@@ -43,6 +50,7 @@ QtObject {
     // A one-shot discovery write while the adapter is off is refused and never retried.
     property var _seekers: []
     property var _pairingDevice: null
+    property var _pendingPair: null
     readonly property string pairingAddress: _pairingDevice ? _pairingDevice.address : ""
 
     function seek(who, wanted) {
@@ -67,6 +75,39 @@ QtObject {
             device.disconnect();
     }
 
+    function startPair(device) {
+        if (!device)
+            return;
+        if (device.icon.startsWith("audio-") && device.dbusPath) {
+            _pendingPair = device;
+            preferBearer.command = ["busctl", "--system", "set-property", "org.bluez", device.dbusPath, "org.bluez.Device1", "PreferredBearer", "s", "bredr"];
+            preferBearer.running = true;
+        } else {
+            device.pair();
+        }
+    }
+
+    function cancelPair(device) {
+        if (!device)
+            return;
+        if (_pendingPair === device)
+            _pendingPair = null;
+        if (device.pairing)
+            device.cancelPair();
+    }
+
+    readonly property Process _preferBearer: Process {
+        id: preferBearer
+        onExited: {
+            if (preferBearer.running)
+                return;
+            const dev = root._pendingPair;
+            root._pendingPair = null;
+            if (dev)
+                dev.pair();
+        }
+    }
+
     function _finishPairing() {
         seek("pairing", false);
         _pairingDevice = null;
@@ -79,7 +120,7 @@ QtObject {
         _pairingDevice = device;
         seek("pairing", true);
         pairTimeout.restart();
-        device.pair();
+        startPair(device);
     }
 
     readonly property Connections _pairingEvents: Connections {
@@ -108,8 +149,7 @@ QtObject {
             const dev = root._pairingDevice;
             if (!dev)
                 return;
-            if (dev.pairing)
-                dev.cancelPair();
+            root.cancelPair(dev);
             Toast.error("Pairing timed out");
             root._finishPairing();
         }

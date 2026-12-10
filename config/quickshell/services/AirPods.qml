@@ -55,6 +55,10 @@ QtObject {
         if (known) {
             _candidate = known;
             card = "connecting";
+            if (known.connected) {
+                _settle();
+                return;
+            }
             known.connect();
         } else {
             _candidate = null;
@@ -73,14 +77,24 @@ QtObject {
             return;
         _candidate = found;
         card = "connecting";
-        found.pair();
+        Bluetooth.startPair(found);
         deadline.restart();
     }
 
-    function dismiss() {
-        if (_candidate?.pairing)
-            _candidate.cancelPair();
+    function _fail() {
+        if (_candidate)
+            Bluetooth.cancelPair(_candidate);
         Bluetooth.seek("airpods", false);
+        deadline.stop();
+        _candidate = null;
+        card = "failed";
+    }
+
+    function dismiss() {
+        if (_candidate)
+            Bluetooth.cancelPair(_candidate);
+        Bluetooth.seek("airpods", false);
+        deadline.stop();
         _candidate = null;
         card = "";
     }
@@ -160,10 +174,14 @@ QtObject {
     readonly property Connections _pairing: Connections {
         target: root._candidate
         function onPairedChanged() {
-            if (!root._candidate.paired)
+            if (!root._candidate || !root._candidate.paired)
                 return;
             root._candidate.trusted = true;
             root._candidate.connect();
+        }
+        function onPairingChanged() {
+            if (root.card === "connecting" && root._candidate && !root._candidate.pairing && !root._candidate.paired)
+                root._fail();
         }
         function onConnectedChanged() {
             root._settle();
@@ -176,8 +194,7 @@ QtObject {
         onTriggered: {
             if (root.card !== "hold" && root.card !== "connecting")
                 return;
-            Bluetooth.seek("airpods", false);
-            root.card = "failed";
+            root._fail();
         }
     }
 }

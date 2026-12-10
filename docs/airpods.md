@@ -53,7 +53,14 @@ upstream removes the pending command on that error path.
 ### The advert's address is not the pair's address
 The case advertises from a rotating random LE address. A paired pair is matched
 to it by product ID through BlueZ's `Modalias`, and an unpaired one is found
-by name in BR/EDR discovery once its button is held.
+by name once its button is held. Holding the button also broadcasts the public
+address and name over BLE with `AdvertisingFlags: 0x00` before BR/EDR inquiry
+finds it, so BlueZ initially registers an LE-only device (`Icon` empty); even
+once BR/EDR inquiry adds the `audio-headset` class, continuous BLE adverts keep
+`le_last_seen` fresher than BR/EDR so `select_conn_bearer()` picks LE and
+fails with `Pair device failed: Timeout (0x08)`. `Bluetooth.qml` hides AirPods
+from `discovered` until `Icon` is populated and sets `PreferredBearer` to
+`"bredr"` before `Pair()`.
 
 ### LibrePods' advert doc has the case battery in the wrong nibble
 `Proximity Pairing Message.md` puts it in the high nibble; its own
