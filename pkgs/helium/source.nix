@@ -1,6 +1,6 @@
 # `chromiumVersion` is the release's Chromium base, as `helium --version` prints it.
 {
-  version = "0.22.7.1";
-  chromiumVersion = "158.0.8127.107";
-  sha256 = "sha256-eTzO/hwYkCMK3Njaf3styZPrs61gzRdZIc3Fd4IH3M0=";
+  version = "0.23.1.1";
+  chromiumVersion = "159.0.8154.58";
+  sha256 = "sha256-LCA5bPq+nVVFA/bHVLfWRuAV2fJgeAsJVl79h2xsV50=";
 }
