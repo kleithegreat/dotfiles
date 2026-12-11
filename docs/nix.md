@@ -93,7 +93,7 @@ to `sudo nixos-rebuild` (a plain user `--option system-features` is refused).
 
 ### AppImage apps need shell-parent launchers for Vicinae
 Vicinae's detached launch can take an AppImage/FHS wrapper handoff as success
-and lose the app, so `pkgs/lmstudio` and `pkgs/bambu-studio` point their
+and lose the app, so the `lmstudio` overlay entry and `pkgs/bambu-studio` point their
 desktop files at `$out/bin/<app>-desktop`, which runs the binary *without*
 `exec`. Bambu stays on the Ubuntu AppImage (the nixpkgs source build is an
 untested beta; the Fedora one links removed WebKitGTK 4.0); locale errors on
@@ -129,14 +129,12 @@ also drops `prodversion` from Web Store update checks, and the store answers
 working, which hides this.
 
 ### ComfyUI packaging traps
-- PyTorch comes from the `-bin` wheels on `cudaPackages_13_3`; source torch is
-  an uncached hours-long build and `torch-bin` on CUDA 12 is marked broken.
-  Don't silence the broken check instead. First builds still compile NCCL and
-  NVSHMEM for a long time, per host.
-- `comfyui-workflow-templates` is a metapackage that keeps adding
-  sub-distributions; a partial set yields an empty template browser. Re-read
-  its `requires_dist` on bumps.
-- Custom nodes can't pip-install into the store; use `extraPythonPackages`.
+- nixpkgs' ComfyUI takes source `torch`, which is CPU-only without
+  `cudaSupport` and an uncached hours-long build with it, so `pkgs/comfyui`
+  swaps in the `-bin` wheels. First builds still compile NCCL and NVSHMEM for
+  a long time, per host.
+- Custom nodes can't pip-install into the store; pass nixpkgs' `extraPackages`
+  through `upstreamComfyui`.
 
 ### MGLRU `min_ttl_ms` is the working-set protection
 There are no LE9-style `vm.*` knobs to find. Don't lower `vm.swappiness` from

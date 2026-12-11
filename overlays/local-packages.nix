@@ -6,7 +6,7 @@ final: prev: {
     upstreamBambuStudio = prev.bambu-studio;
   };
   comic-code = final.callPackage ../pkgs/comic-code { };
-  comfyui = final.callPackage ../pkgs/comfyui { };
+  comfyui = final.callPackage ../pkgs/comfyui { upstreamComfyui = prev.comfyui; };
   cozette-nerd-font = final.callPackage ../pkgs/cozette-nerd-font { };
   ctx = final.callPackage ../pkgs/ctx { };
   dd-cli = final.callPackage ../pkgs/dd-cli { };
@@ -40,9 +40,23 @@ final: prev: {
       ];
     });
   });
-  lmstudio = final.callPackage ../pkgs/lmstudio {
-    upstreamLmstudio = prev.lmstudio;
-  };
+  # Shell-parent launcher (docs/nix.md).
+  lmstudio = prev.lmstudio.overrideAttrs (finalAttrs: old: {
+    version = "0.4.31-1";
+    __intentionallyOverridingVersion = true;
+    src = final.fetchurl {
+      url = "https://installers.lmstudio.ai/linux/x64/${finalAttrs.version}/LM-Studio-${finalAttrs.version}-x64.AppImage";
+      hash = "sha256-Dov7eO1sDRkP/rhXQR0Jr4Bm8ofZHP8EN8hrdBqUbvs=";
+    };
+    extraInstallCommands = old.extraInstallCommands + /* bash */ ''
+      install -D --mode=755 /dev/stdin $out/bin/lm-studio-desktop <<EOF
+      #!${final.runtimeShell}
+      "$out/bin/lm-studio" "\$@"
+      EOF
+      substituteInPlace $out/share/applications/ai.elementlabs.lmstudio.desktop \
+        --replace-fail 'Exec=lm-studio %U' "Exec=$out/bin/lm-studio-desktop %U"
+    '';
+  });
   neuwaita = final.callPackage ../pkgs/neuwaita { };
   srbminer = final.callPackage ../pkgs/srbminer { };
   # kdePackages.sddm wraps this scope's sddm; the patch keeps a greeter after TerminateSession (docs/hyprland.md).
