@@ -13,6 +13,7 @@ use std::{
 
 pub mod asset_preview;
 pub mod color;
+pub mod dither;
 pub mod font_metrics;
 pub mod orchestrator;
 pub mod resolve;

@@ -1,6 +1,7 @@
 {
   "color_scheme": "nord-light",
   "filter_wallpaper": false,
+  "dither_wallpaper": "off",
   "system_font": "Geist",
   "mono_font": "JetBrainsMono Nerd Font",
   "icon_theme": "Neuwaita",

@@ -22,7 +22,7 @@ fn channels(hex_color: &str) -> [u8; 3] {
     parse_hex(hex_color).expect("scheme colors are validated #rrggbb")
 }
 
-fn srgb_channel_to_linear(channel: u8) -> f64 {
+pub fn srgb_to_linear(channel: u8) -> f64 {
     let value = channel as f64 / 255.0;
     if value <= 0.04045 {
         value / 12.92
@@ -31,13 +31,13 @@ fn srgb_channel_to_linear(channel: u8) -> f64 {
     }
 }
 
-fn linear(hex_color: &str) -> [f64; 3] {
-    channels(hex_color).map(srgb_channel_to_linear)
+pub fn rgb_luminance(rgb: [u8; 3]) -> f64 {
+    let [red, green, blue] = rgb.map(srgb_to_linear);
+    0.2126 * red + 0.7152 * green + 0.0722 * blue
 }
 
 pub fn relative_luminance(hex_color: &str) -> f64 {
-    let [red, green, blue] = linear(hex_color);
-    0.2126 * red + 0.7152 * green + 0.0722 * blue
+    rgb_luminance(channels(hex_color))
 }
 
 pub fn contrast_ratio(first: &str, second: &str) -> f64 {
@@ -48,7 +48,7 @@ pub fn contrast_ratio(first: &str, second: &str) -> f64 {
     (lighter + 0.05) / (darker + 0.05)
 }
 
-fn linear_to_srgb_channel(linear: f64) -> u8 {
+pub fn linear_to_srgb(linear: f64) -> u8 {
     let clamped = linear.clamp(0.0, 1.0);
     let encoded = if clamped <= 0.003_130_8 {
         12.92 * clamped
@@ -60,8 +60,8 @@ fn linear_to_srgb_channel(linear: f64) -> u8 {
 
 /// Oklab (Björn Ottosson) — perceptually uniform lightness and hue for
 /// plate separation checks and smooth dark/light color mixing.
-fn srgb_to_oklab(hex_color: &str) -> (f64, f64, f64) {
-    let [r, g, b] = linear(hex_color);
+pub fn rgb_to_oklab(rgb: [u8; 3]) -> (f64, f64, f64) {
+    let [r, g, b] = rgb.map(srgb_to_linear);
 
     let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
     let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
@@ -74,17 +74,19 @@ fn srgb_to_oklab(hex_color: &str) -> (f64, f64, f64) {
     )
 }
 
+fn srgb_to_oklab(hex_color: &str) -> (f64, f64, f64) {
+    rgb_to_oklab(channels(hex_color))
+}
+
 fn oklab_to_srgb(lab: (f64, f64, f64)) -> String {
     let (big_l, a, b) = lab;
     let l = (big_l + 0.396_337_777_4 * a + 0.215_803_757_3 * b).powi(3);
     let m = (big_l - 0.105_561_345_8 * a - 0.063_854_172_8 * b).powi(3);
     let s = (big_l - 0.089_484_177_5 * a - 1.291_485_548_0 * b).powi(3);
 
-    let r = linear_to_srgb_channel(4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s);
-    let g =
-        linear_to_srgb_channel(-1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s);
-    let b =
-        linear_to_srgb_channel(-0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701_0 * s);
+    let r = linear_to_srgb(4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s);
+    let g = linear_to_srgb(-1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s);
+    let b = linear_to_srgb(-0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701_0 * s);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 

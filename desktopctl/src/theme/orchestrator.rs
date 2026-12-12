@@ -212,8 +212,9 @@ where
         .map(|target| target.name.to_owned())
         .collect::<BTreeSet<_>>();
 
-    let wallpaper_keyed =
-        state_keys.contains(&"wallpaper") || state_keys.contains(&"filter_wallpaper");
+    let wallpaper_keyed = state_keys.contains(&"wallpaper")
+        || state_keys.contains(&"filter_wallpaper")
+        || state_keys.contains(&"dither_wallpaper");
     if state_keys.contains(&"color_scheme")
         && !wallpaper_keyed
         && matches!(state, Some(state) if !state.filter_wallpaper)
@@ -377,6 +378,16 @@ mod tests {
         let unfiltered = targets_for_key("color_scheme", Some(&state(false)));
         assert!(!unfiltered.contains("wallpaper"));
         assert!(unfiltered.contains("sddm"));
+
+        let mut dithered_unfiltered = state(false);
+        dithered_unfiltered.dither_wallpaper = crate::theme::schema::WallpaperDither::Bayer;
+        let dithered_scheme = targets_for_key("color_scheme", Some(&dithered_unfiltered));
+        assert!(!dithered_scheme.contains("wallpaper"));
+        assert!(dithered_scheme.contains("sddm"));
+
+        let dither_change = targets_for_key("dither_wallpaper", Some(&dithered_unfiltered));
+        assert!(dither_change.contains("wallpaper"));
+        assert!(dither_change.contains("sddm"));
 
         let filtered = targets_for_key("color_scheme", Some(&state(true)));
         assert!(filtered.contains("wallpaper"));

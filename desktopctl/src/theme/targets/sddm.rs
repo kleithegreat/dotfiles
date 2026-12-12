@@ -14,6 +14,7 @@ pub const TARGET: Target = Target::hooks(
         "color_scheme",
         "wallpaper",
         "filter_wallpaper",
+        "dither_wallpaper",
         "system_font",
         "mono_font",
         "font_size",

@@ -11,6 +11,32 @@ pub enum FieldKind {
     String,
     Int,
     Bool,
+    Enum(&'static [&'static str]),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WallpaperDither {
+    #[default]
+    Off,
+    Bayer,
+    Halftone,
+}
+
+impl WallpaperDither {
+    pub const VALUES: &'static [&'static str] = &["off", "bayer", "halftone"];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Bayer => "bayer",
+            Self::Halftone => "halftone",
+        }
+    }
+
+    pub const fn is_enabled(self) -> bool {
+        !matches!(self, Self::Off)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +56,10 @@ const fn field(name: &'static str, kind: FieldKind) -> FieldSpec {
         font_scope: false,
         min: None,
     }
+}
+
+const fn enum_field(name: &'static str, allowed: &'static [&'static str]) -> FieldSpec {
+    field(name, FieldKind::Enum(allowed))
 }
 
 const fn min_field(name: &'static str, min: i64) -> FieldSpec {
@@ -62,6 +92,7 @@ pub const THEME_FIELDS: &[FieldSpec] = &[
         min: None,
     },
     field("filter_wallpaper", FieldKind::Bool),
+    enum_field("dither_wallpaper", WallpaperDither::VALUES),
     font_field("system_font", FieldKind::String, None),
     font_field("mono_font", FieldKind::String, None),
     field("icon_theme", FieldKind::String),
@@ -161,6 +192,30 @@ pub fn validate_field(
         FieldKind::String => match value {
             Value::String(text) if !text.is_empty() => Ok(Value::String(text)),
             _ => Err(crate::invalid_input(format!("'{key}' must be a non-empty string")).into()),
+        },
+        FieldKind::Enum(allowed) => match value {
+            Value::String(text) => {
+                let candidate = if coerce_strings {
+                    text.to_ascii_lowercase()
+                } else {
+                    text
+                };
+                if let Some(matched) = allowed.iter().find(|&&option| option == candidate) {
+                    Ok(Value::String((*matched).to_owned()))
+                } else {
+                    Err(crate::invalid_input(format!(
+                        "'{key}' must be one of {}, got {}",
+                        allowed.join(", "),
+                        Value::String(candidate)
+                    ))
+                    .into())
+                }
+            }
+            other => Err(crate::invalid_input(format!(
+                "'{key}' must be one of {}, got {other}",
+                allowed.join(", ")
+            ))
+            .into()),
         },
     }
 }
@@ -520,6 +575,7 @@ pub struct ThemeState {
     pub color_scheme: String,
     pub wallpaper: String,
     pub filter_wallpaper: bool,
+    pub dither_wallpaper: WallpaperDither,
     pub system_font: String,
     pub mono_font: String,
     pub icon_theme: String,
@@ -707,5 +763,25 @@ mod seed_tests {
         let state = ThemeState::load_seed(&root.join("styling"), &root.join("wallpapers"))
             .expect("seed loads");
         assert_eq!(seed_json_map(&state.to_ordered_json_map()), seed_object());
+    }
+
+    #[test]
+    fn dither_wallpaper_validates_and_coerces_enum_values() {
+        let spec = super::find_field("dither_wallpaper").expect("dither_wallpaper field");
+        for valid in ["off", "bayer", "halftone"] {
+            assert_eq!(
+                super::validate_field(spec, Value::String(valid.to_owned()), false)
+                    .expect("valid value"),
+                Value::String(valid.to_owned())
+            );
+        }
+        assert_eq!(
+            super::validate_field(spec, Value::String("Bayer".to_owned()), true)
+                .expect("coerces case"),
+            Value::String("bayer".to_owned())
+        );
+        assert!(super::validate_field(spec, Value::String("Bayer".to_owned()), false).is_err());
+        assert!(super::validate_field(spec, Value::String("floyd".to_owned()), true).is_err());
+        assert!(super::validate_field(spec, Value::Bool(true), true).is_err());
     }
 }

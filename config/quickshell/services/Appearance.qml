@@ -42,7 +42,7 @@ QtObject {
     readonly property var aspects: [
         { id: "scheme", label: "Color scheme", keys: ["color_scheme"] },
         { id: "dark_hint", label: "Browser polarity", keys: ["dark_hint"] },
-        { id: "wallpaper", label: "Wallpaper", keys: ["wallpaper", "filter_wallpaper"] },
+        { id: "wallpaper", label: "Wallpaper", keys: ["wallpaper", "filter_wallpaper", "dither_wallpaper"] },
         { id: "icons", label: "Icons", keys: ["icon_theme"] },
         { id: "pointer", label: "Pointer", keys: ["cursor_theme", "cursor_size"] },
         { id: "fonts", label: "Fonts", keys: [

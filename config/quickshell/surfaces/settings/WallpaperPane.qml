@@ -81,6 +81,28 @@ Ui.Pane {
                             onToggled: on => Sys.Appearance.set("filter_wallpaper", on)
                         }
                     }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Metrics.s2
+
+                        Ui.Label {
+                            Layout.fillWidth: true
+                            text: "Dither"
+                            role: "callout"
+                            color: Theme.textSecondary
+                        }
+
+                        Ui.Segmented {
+                            options: [
+                                { label: "Off", value: "off" },
+                                { label: "Bayer", value: "bayer" },
+                                { label: "Halftone", value: "halftone" }
+                            ]
+                            current: String(Sys.Appearance.value("dither_wallpaper", "off"))
+                            onPicked: value => Sys.Appearance.set("dither_wallpaper", value)
+                        }
+                    }
                 }
             }
         }
