@@ -75,7 +75,7 @@ vim.api.nvim_create_autocmd("FileType", {
       return
     end
     local lang = vim.treesitter.language.get_lang(args.match)
-    if lang and pcall(vim.treesitter.language.add, lang) then
+    if lang and vim.treesitter.language.add(lang) then
       vim.treesitter.start(args.buf, lang)
       vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
     end
