@@ -70,8 +70,12 @@ in
       zstyle ':completion:*:descriptions' format '%B%d%b'
 
       [[ -f "$ZDOTDIR/theme-colors" ]] && source "$ZDOTDIR/theme-colors"
-      if [[ -n "$SSH_CONNECTION" && -n "$DESKTOPCTL_SCHEME" ]]; then
-          eval "$(${lib.getExe pkgs.optimized.desktopctl} theme env "$DESKTOPCTL_SCHEME" 2>/dev/null)"
+      if [[ -n "$SSH_CONNECTION" ]]; then
+          # Skip Neovim's pre-init DSR background probe, which times out (E1568) over SSH RTT.
+          export NVIM_NOTTYFAST=1
+          if [[ -n "$DESKTOPCTL_SCHEME" ]]; then
+              eval "$(${lib.getExe pkgs.optimized.desktopctl} theme env "$DESKTOPCTL_SCHEME" 2>/dev/null)"
+          fi
       fi
       ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
 
