@@ -16,6 +16,7 @@ let
     "discord"
     "discord-unwrapped"
     "lmstudio"
+    "magnitude"
     "obsidian"
     "slack"
     "spotify"

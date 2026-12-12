@@ -30,6 +30,7 @@ final: prev: {
   ];
   laptop-panel-edid = final.callPackage ../pkgs/laptop-panel-edid { };
   linux-devmgmt = final.callPackage ../pkgs/linux-devmgmt { };
+  magnitude = final.callPackage ../pkgs/magnitude { };
   kdePackages = prev.kdePackages.overrideScope (kfinal: kprev: {
     union = kprev.union.overrideAttrs (old: {
       patches = (old.patches or [ ]) ++ [
@@ -57,6 +58,7 @@ final: prev: {
         --replace-fail 'Exec=lm-studio %U' "Exec=$out/bin/lm-studio-desktop %U"
     '';
   });
+  lmstudio-magnitude = final.callPackage ../pkgs/lmstudio-magnitude { };
   neuwaita = final.callPackage ../pkgs/neuwaita { };
   srbminer = final.callPackage ../pkgs/srbminer { };
   # kdePackages.sddm wraps this scope's sddm; the patch keeps a greeter after TerminateSession (docs/hyprland.md).

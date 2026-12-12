@@ -36,6 +36,10 @@ in
   };
 
   home.file = heliumExtensionFiles // {
+    ".lmstudio/extensions/plugins/local/magnitude" = {
+      source = pkgs.lmstudio-magnitude;
+      recursive = true;
+    };
     # Claude Code registers this host only for browsers it knows, which excludes Helium.
     ".config/net.imput.helium/NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json".text =
       builtins.toJSON {

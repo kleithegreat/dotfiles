@@ -146,3 +146,17 @@ There are no LE9-style `vm.*` knobs to find. Don't lower `vm.swappiness` from
 NixOS anyway. `system/configuration.nix` installs its two effects declaratively.
 The powercap rule re-opens `energy_uj`, a known side channel (PLATYPUS,
 CVE-2020-8694); weigh that before copying it.
+
+### Magnitude packaging traps
+`magnitude` and `magnitude-service` are Bun single-file executables (`dontFixup = true`,
+otherwise stripping/patchelf breaks their appended payload) and require
+`update-package.json` (`{"format":"docker"}`) so they do not try to self-update
+into `/nix/store`. `magnitude-service` explicitly clears `LD_LIBRARY_PATH` when
+spawning `magnitude-inference`, and inside LM Studio's `buildFHSEnv` `nix-ld` is
+absent (`NIX_LD_LIBRARY_PATH` is ignored), so `magnitude-inference` needs
+`patchelf --add-rpath` to find `libcuda.so.1` and `runtime/libnvrtc.so.12`.
+
+### LM Studio plugins must be deployed with `recursive = true`
+Node's `readdir({ withFileTypes: true })` reports `isDirectory() === false` for
+symlinked plugin directories, so linking `.lmstudio/extensions/plugins/local/magnitude`
+as a directory symlink silently hides the plugin from LM Studio.

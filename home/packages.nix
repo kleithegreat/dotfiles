@@ -99,6 +99,7 @@
     vscode
     antigravity-ide
     lmstudio
+    magnitude
     chatgpt
     comfyui
     (helium.override {
