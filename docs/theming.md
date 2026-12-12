@@ -81,7 +81,8 @@
   remote host's active theme or DB: the `ssh` target writes `SetEnv
   DESKTOPCTL_SCHEME`, the server accepts it alongside `COLORTERM`, and shell
   init runs `desktopctl theme env` to materialize per-scheme files in cache and
-  sibling `desktopctl-<scheme>` app themes.
+  sibling `desktopctl-<scheme>` app themes. Only the terminal learns of a
+  mid-session switch, so TUI themes leave the base background to it.
 - Every monospace family renders at the same apparent size without moving user
   offsets: `desktopctl` scales `mono_font_size` (plus per-app offsets) by the
   active face's x-height (`OS/2.sxHeight / head.unitsPerEm`) against JetBrains

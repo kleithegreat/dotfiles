@@ -51,7 +51,8 @@ pub(crate) fn render_theme(colors: &ColorScheme) -> String {
         ("info", &colors.cyan),
         ("text", &colors.fg),
         ("textMuted", &colors.fg3),
-        ("background", &colors.bg),
+        // Terminal paints the base, so SSH sessions follow the client's live recolor.
+        ("background", "transparent"),
         ("backgroundPanel", &colors.bg1),
         ("backgroundElement", &colors.bg2),
         ("border", &colors.bg3),

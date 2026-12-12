@@ -828,7 +828,8 @@ mod tests {
         assert_eq!(claude_json["overrides"]["userMessageBackground"], "#363a4f");
 
         let opencode_json: Value = serde_json::from_str(&fs::read_to_string(&opencode_path)?)?;
-        assert_eq!(opencode_json["theme"]["background"], "#24273a");
+        assert_eq!(opencode_json["theme"]["background"], "transparent");
+        assert_eq!(opencode_json["theme"]["backgroundPanel"], "#363a4f");
 
         let expected_lines = [
             format!(
