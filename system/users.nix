@@ -28,12 +28,23 @@
     settings = {
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
+      StreamLocalBindUnlink = true;
       AcceptEnv = [ "COLORTERM" "DESKTOPCTL_SCHEME" ];
     };
   };
 
   programs.ssh.extraConfig = ''
+    # Trusted hosts get the local UX bridge (browser open + clipboard); scoped off Host *
+    # so untrusted servers cannot read the clipboard and git hosts emit no forwarding warnings.
+    Host desktop laptop prodesk* gmktec 192.168.8.* *.ts.net
+      RemoteForward .cache/desktopctl-bridge.sock /run/user/%i/desktopctl-bridge.sock
+
     Host *
+      ControlMaster auto
+      ControlPath /run/user/%i/ssh-cm-%C
+      ControlPersist 10m
+      ServerAliveInterval 15
+      ServerAliveCountMax 3
       SendEnv COLORTERM
       # System ssh_config does not expand ~; %d is the invoking user's home.
       Include %d/.config/ssh/theme.conf

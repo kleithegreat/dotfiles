@@ -35,6 +35,11 @@
   `desktopctl.db` (published on `"focus"` as `focus.changed`). Totals exclude
   `__locked__`, `Desktop`, `Quickshell` and empty classes so percentages sum to
   100 while locked time stays in SQLite.
+- The SSH UX bridge (`desktopctl-bridge.sock`, mode `0600`) is intentionally
+  separate from `desktopctl.sock`: it is forwarded only to trusted SSH hosts
+  and exposes only `http(s)://` URL open + loopback port forwarding, Wayland
+  clipboard read/write, and remote `cwd` tracking — never host mutations or
+  arbitrary local file reads.
 
 ## Quirks
 
@@ -91,3 +96,9 @@ debounce sleep or an outgoing D-Bus call blocks `SocketReader` once 64 signals
 arrive — including the `MethodReturn` reply that stream is awaiting, freezing
 `system_bus` while subsystem health still reads `"running"`. High-volume signal
 streams (such as BlueZ discovery) must drain continuously into a `Notify`.
+
+### `wl-copy` hangs `wait_with_output()` unless stdout and stderr are null
+`wl-copy` forks a background Wayland clipboard owner that inherits the child's
+stdout and stderr file descriptors, so a standard `Command::output()` or
+`Stdio::piped()` call blocks until the clipboard is overwritten by another app.
+Callers must pass `Stdio::null()` for both `stdout` and `stderr` and `wait()`.

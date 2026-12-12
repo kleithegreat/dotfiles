@@ -108,7 +108,7 @@ pub async fn run(context: ServerContext, mut shutdown: watch::Receiver<bool>) ->
     result
 }
 
-async fn prepare_socket_path(path: &Path) -> io::Result<()> {
+pub(super) async fn prepare_socket_path(path: &Path) -> io::Result<()> {
     let metadata = match fs::metadata(path).await {
         Ok(metadata) => metadata,
         Err(_) => return Ok(()),
@@ -142,7 +142,7 @@ async fn prepare_socket_path(path: &Path) -> io::Result<()> {
     }
 }
 
-async fn read_bounded_line<R: AsyncBufRead + Unpin>(
+pub(super) async fn read_bounded_line<R: AsyncBufRead + Unpin>(
     reader: &mut R,
     max_bytes: usize,
 ) -> io::Result<Option<String>> {
@@ -548,14 +548,17 @@ async fn write_event<W: AsyncWrite + Unpin>(
     write_json_line(writer, event).await
 }
 
-async fn write_ok<T: Serialize, W: AsyncWrite + Unpin>(
+pub(super) async fn write_ok<T: Serialize, W: AsyncWrite + Unpin>(
     writer: &mut W,
     data: T,
 ) -> io::Result<()> {
     write_json_line(writer, &serde_json::json!({ "ok": true, "data": data })).await
 }
 
-async fn write_error<W: AsyncWrite + Unpin>(writer: &mut W, error: String) -> io::Result<()> {
+pub(super) async fn write_error<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    error: String,
+) -> io::Result<()> {
     write_json_line(writer, &serde_json::json!({ "ok": false, "error": error })).await
 }
 

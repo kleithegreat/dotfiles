@@ -57,6 +57,25 @@
                 ["${lib.getExe pkgs.optimized.desktopctl}", "airdrop", "share", "--", *paths]))
             return [item]
   '';
+  xdg.dataFile."nautilus-python/extensions/remote-upload.py".text = /* python */ ''
+    import subprocess
+
+    from gi.repository import GObject, Nautilus
+
+
+    class RemoteUpload(GObject.GObject, Nautilus.MenuProvider):
+        def get_file_items(self, files):
+            paths = [file.get_location().get_path() for file in files]
+            if not paths or None in paths:
+                return []
+            item = Nautilus.MenuItem(
+                name="RemoteUpload::upload",
+                label="Upload to Remote Terminal",
+            )
+            item.connect("activate", lambda _: subprocess.Popen(
+                ["${lib.getExe pkgs.optimized.desktopctl}", "bridge", "upload", "--", *paths]))
+            return [item]
+  '';
 
   home.activation.applyTheme = lib.hm.dag.entryAfter [ "writeBoundary" ] /* bash */ ''
     PATH="${

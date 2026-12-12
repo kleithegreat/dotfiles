@@ -191,7 +191,7 @@ pub(crate) fn record() -> Result<Recording> {
             let app = APPS.iter().find(|app| app.class == window.class)?;
             Some(match app.relaunch {
                 Relaunch::PerWindow => {
-                    let shell = children(window.pid).into_iter().next();
+                    let shell = crate::proc_util::children(window.pid).into_iter().next();
                     Window {
                         workspace: window.workspace.name,
                         class: window.class,
@@ -232,20 +232,6 @@ pub(crate) fn persist_recording(recording: &Recording) -> Result<()> {
     crate::fs_util::write_json(&path("recording.json")?, recording)
 }
 
-fn children(pid: i64) -> Vec<i64> {
-    fs::read_dir(format!("/proc/{pid}/task"))
-        .into_iter()
-        .flatten()
-        .filter_map(|task| fs::read_to_string(task.ok()?.path().join("children")).ok())
-        .flat_map(|children| {
-            children
-                .split_whitespace()
-                .filter_map(|child| child.parse().ok())
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 /// The agent session running under the shell. Both Claude Code and Antigravity
 /// CLI keep per-process state for the live conversation (`--continue` would pick
 /// the latest session in the directory, not this one); Antigravity holds an
@@ -257,7 +243,7 @@ fn terminal_session(
     agy_presence: Option<&Path>,
 ) -> Option<TerminalSession> {
     let mut visited = HashSet::new();
-    let mut queue = VecDeque::from(children(shell));
+    let mut queue = VecDeque::from(crate::proc_util::children(shell));
     while let Some(pid) = queue.pop_front() {
         if !visited.insert(pid) {
             continue;
@@ -273,7 +259,7 @@ fn terminal_session(
         {
             return Some(TerminalSession::Agy(id));
         }
-        queue.extend(children(pid));
+        queue.extend(crate::proc_util::children(pid));
     }
     None
 }

@@ -177,6 +177,7 @@ in
     ip saddr { ${homelabIpSet} } tcp dport 2049 accept
   '';
   # OpenSSH replaces Tailscale SSH here so AcceptEnv works; additive with ~/.ssh/authorized_keys.
+  users.users.kevin.linger = true;
   users.users.kevin.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMAWdzS1zSXlvHQBt+Op0BymXrP84mSY07Xbop3sy3u kevin@nixos-laptop"
   ];

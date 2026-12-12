@@ -1,5 +1,6 @@
 pub mod airdrop;
 pub mod airpods;
+pub mod bridge;
 pub mod brightness;
 pub mod focus;
 pub mod hypr;
@@ -311,6 +312,11 @@ async fn run_async() -> crate::Result<()> {
             shutdown_rx.clone(),
             health.clone(),
         )
+    );
+
+    spawn_aux!(
+        "ssh bridge",
+        bridge::run(shutdown_rx.clone(), health.clone())
     );
 
     let supervisor_health = health.clone();

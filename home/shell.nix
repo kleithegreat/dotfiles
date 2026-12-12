@@ -76,6 +76,20 @@ in
           if [[ -n "$DESKTOPCTL_SCHEME" ]]; then
               eval "$(${lib.getExe pkgs.optimized.desktopctl} theme env "$DESKTOPCTL_SCHEME" 2>/dev/null)"
           fi
+          local bridge_sock="''${XDG_CACHE_HOME:-$HOME/.cache}/desktopctl-bridge.sock"
+          if [[ -S "$bridge_sock" ]]; then
+              export DESKTOPCTL_BRIDGE_SOCK="$bridge_sock"
+              export PATH="${pkgs.optimized.desktopctl}/libexec/desktopctl/ssh-shims:$PATH"
+              export BROWSER="${lib.getExe pkgs.optimized.desktopctl} bridge open"
+              export WAYLAND_DISPLAY="desktopctl-bridge"
+              export XDG_SESSION_TYPE="wayland"
+              autoload -Uz add-zsh-hook
+              _desktopctl_bridge_cwd() {
+                  (${lib.getExe pkgs.optimized.desktopctl} bridge cwd "$PWD" >/dev/null 2>&1 &!)
+              }
+              add-zsh-hook chpwd _desktopctl_bridge_cwd
+              _desktopctl_bridge_cwd
+          fi
       fi
       ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
 
@@ -108,6 +122,39 @@ in
 
       mkcd() {
           mkdir --parents "$1" && cd "$1"
+      }
+
+      rsh() {
+          local host="$1" session="''${2:-main}"
+          if [[ -z "$host" ]]; then
+              echo "usage: rsh <host> [session]" >&2
+              return 2
+          fi
+          local rc=255
+          while (( rc == 255 )); do
+              ssh -t "$host" "tmux new-session -A -s ''${(q)session}"
+              rc=$?
+              (( rc == 255 )) && { sleep 2 || return 130; }
+          done
+          return $rc
+      }
+
+      fwd() {
+          local host="$1" remote_port="$2" local_port="''${3:-$2}"
+          if [[ -z "$host" || -z "$remote_port" ]]; then
+              echo "usage: fwd <host> <remote-port> [local-port]" >&2
+              return 2
+          fi
+          ssh -O forward -L "''${local_port}:127.0.0.1:''${remote_port}" "$host"
+      }
+
+      unfwd() {
+          local host="$1" remote_port="$2" local_port="''${3:-$2}"
+          if [[ -z "$host" || -z "$remote_port" ]]; then
+              echo "usage: unfwd <host> <remote-port> [local-port]" >&2
+              return 2
+          fi
+          ssh -O cancel -L "''${local_port}:127.0.0.1:''${remote_port}" "$host"
       }
 
       # Mutes Hyprland's config watcher during activation (docs/nix.md); $watcher is non-empty only then.

@@ -25,6 +25,9 @@ opt.autoindent = true
 opt.ignorecase = true
 opt.smartcase = true
 opt.clipboard = "unnamedplus"
+if vim.env.SSH_TTY and not vim.env.DESKTOPCTL_BRIDGE_SOCK then
+  vim.g.clipboard = "osc52"
+end
 opt.undofile = true
 opt.confirm = true
 opt.updatetime = 250

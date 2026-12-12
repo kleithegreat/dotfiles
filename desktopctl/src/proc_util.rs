@@ -1,4 +1,36 @@
-use std::{fs, io, path::Path};
+use std::{
+    collections::{HashSet, VecDeque},
+    fs, io,
+    path::Path,
+};
+
+pub(crate) fn children(pid: i64) -> Vec<i64> {
+    fs::read_dir(format!("/proc/{pid}/task"))
+        .into_iter()
+        .flatten()
+        .filter_map(|task| fs::read_to_string(task.ok()?.path().join("children")).ok())
+        .flat_map(|children| {
+            children
+                .split_whitespace()
+                .filter_map(|child| child.parse().ok())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+pub(crate) fn descendants(root: i64) -> Vec<i64> {
+    let mut visited = HashSet::from([root]);
+    let mut queue = VecDeque::from(children(root));
+    let mut result = Vec::new();
+    while let Some(pid) = queue.pop_front() {
+        if !visited.insert(pid) {
+            continue;
+        }
+        result.push(pid);
+        queue.extend(children(pid));
+    }
+    result
+}
 
 pub(crate) struct ProcessInfo {
     pub(crate) pid: u32,

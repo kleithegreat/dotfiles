@@ -1,5 +1,6 @@
 mod airdrop;
 mod airpods;
+mod bridge;
 mod brightness;
 mod cmd;
 mod daemon;
@@ -76,6 +77,9 @@ enum TopLevelCommand {
     Heater(HeaterCommand),
     /// Announce the laptop top row's mode; Hyprland runs this on Fn+Esc.
     FnLock,
+    /// Remote-UX SSH bridge (browser open, clipboard shims, cwd, upload).
+    #[command(subcommand)]
+    Bridge(bridge::BridgeCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -428,6 +432,7 @@ fn run() -> Result<()> {
         TopLevelCommand::AirDrop(command) => airdrop::run(command),
         TopLevelCommand::AirPods(command) => airpods::run(command),
         TopLevelCommand::FnLock => fn_lock::run(),
+        TopLevelCommand::Bridge(command) => bridge::run(command),
     }
 }
 
