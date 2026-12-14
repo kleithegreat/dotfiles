@@ -36,7 +36,7 @@
   programs.ssh.extraConfig = ''
     # Trusted hosts get the local UX bridge (browser open + clipboard); scoped off Host *
     # so untrusted servers cannot read the clipboard and git hosts emit no forwarding warnings.
-    Host desktop laptop prodesk* gmktec 192.168.8.* *.ts.net
+    Host nixos-desktop nixos-laptop prodesk* gmktec 192.168.8.* *.ts.net
       RemoteForward .cache/desktopctl-bridge.sock /run/user/%i/desktopctl-bridge.sock
 
     Host *

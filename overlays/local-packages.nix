@@ -1,6 +1,10 @@
 { inputs }:
 
 final: prev: {
+  # Remote SSH file drop and Ctrl+Shift+V image-paste fallback (docs/desktopctl.md).
+  alacritty = prev.alacritty.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ../patches/alacritty/ssh-bridge-drop-and-image-paste.patch ];
+  });
   bend2-lsp = final.callPackage ../pkgs/bend2-lsp { };
   bambu-studio = final.callPackage ../pkgs/bambu-studio {
     upstreamBambuStudio = prev.bambu-studio;

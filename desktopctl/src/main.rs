@@ -20,6 +20,7 @@ mod solar;
 #[cfg(test)]
 mod test_support;
 mod theme;
+mod wayland_clipboard;
 
 use clap::{Args, Parser, Subcommand};
 use std::{path::PathBuf, process::ExitCode};
@@ -77,7 +78,7 @@ enum TopLevelCommand {
     Heater(HeaterCommand),
     /// Announce the laptop top row's mode; Hyprland runs this on Fn+Esc.
     FnLock,
-    /// Remote-UX SSH bridge (browser open, clipboard shims, cwd, upload).
+    /// Remote-UX SSH bridge (browser open, clipboard server, cwd, upload).
     #[command(subcommand)]
     Bridge(bridge::BridgeCommand),
 }

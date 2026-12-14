@@ -40,6 +40,24 @@ in
     };
     syntaxHighlighting.enable = true;
 
+    envExtra = /* bash */ ''
+      if [[ -n "$SSH_CONNECTION" ]]; then
+          _desktopctl_bridge_sock="''${XDG_CACHE_HOME:-$HOME/.cache}/desktopctl-bridge.sock"
+          if [[ -S "$_desktopctl_bridge_sock" ]]; then
+              export DESKTOPCTL_BRIDGE_SOCK="$_desktopctl_bridge_sock"
+              _desktopctl_shim_dir="${pkgs.optimized.desktopctl}/libexec/desktopctl/ssh-shims"
+              [[ ":$PATH:" == *":$_desktopctl_shim_dir:"* ]] || export PATH="$_desktopctl_shim_dir:$PATH"
+              export BROWSER="${lib.getExe pkgs.optimized.desktopctl} bridge open"
+              if [[ -n "$XDG_RUNTIME_DIR" && -S "$XDG_RUNTIME_DIR/desktopctl-bridge" ]]; then
+                  export WAYLAND_DISPLAY="desktopctl-bridge"
+                  export XDG_SESSION_TYPE="wayland"
+              fi
+              unset _desktopctl_shim_dir
+          fi
+          unset _desktopctl_bridge_sock
+      fi
+    '';
+
     shellAliases = {
       ls = ''eza --color=always --long --git --no-filesize --icons=always --no-time --no-user --no-permissions'';
       la = ''eza --color=always --long --git --icons=always --all'';
@@ -76,13 +94,7 @@ in
           if [[ -n "$DESKTOPCTL_SCHEME" ]]; then
               eval "$(${lib.getExe pkgs.optimized.desktopctl} theme env "$DESKTOPCTL_SCHEME" 2>/dev/null)"
           fi
-          local bridge_sock="''${XDG_CACHE_HOME:-$HOME/.cache}/desktopctl-bridge.sock"
-          if [[ -S "$bridge_sock" ]]; then
-              export DESKTOPCTL_BRIDGE_SOCK="$bridge_sock"
-              export PATH="${pkgs.optimized.desktopctl}/libexec/desktopctl/ssh-shims:$PATH"
-              export BROWSER="${lib.getExe pkgs.optimized.desktopctl} bridge open"
-              export WAYLAND_DISPLAY="desktopctl-bridge"
-              export XDG_SESSION_TYPE="wayland"
+          if [[ -n "$DESKTOPCTL_BRIDGE_SOCK" ]]; then
               autoload -Uz add-zsh-hook
               _desktopctl_bridge_cwd() {
                   (${lib.getExe pkgs.optimized.desktopctl} bridge cwd "$PWD" >/dev/null 2>&1 &!)
@@ -202,8 +214,10 @@ in
           fi
 
           if (( rc == 0 )) && [[ $action == switch || $action == test ]]; then
-              if [[ $(readlink --canonicalize "$(command -v desktopctl)" 2>/dev/null) != "$desktopctl_before" ]] && systemctl --user is-active --quiet desktopctl.service; then
-                  systemctl --user restart desktopctl.service
+              if [[ $(readlink --canonicalize "$(command -v desktopctl)" 2>/dev/null) != "$desktopctl_before" ]]; then
+                  for _svc in desktopctl.service desktopctl-bridge-wayland.service; do
+                      systemctl --user is-active --quiet "$_svc" && systemctl --user restart "$_svc"
+                  done
               fi
           fi
 

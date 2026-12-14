@@ -50,15 +50,11 @@ craneLib.buildPackage (common // {
       --suffix PATH : ${lib.makeBinPath [ openssh wl-clipboard xdg-utils ]}
 
     mkdir --parents "$out/libexec/desktopctl/ssh-shims"
-    for spec in "wl-paste:wl-paste" "wl-copy:wl-copy" "xdg-open:open"; do
-      shim=''${spec%%:*}
-      subcmd=''${spec##*:}
-      install -D --mode=0755 /dev/stdin "$out/libexec/desktopctl/ssh-shims/$shim" <<EOF
+    install -D --mode=0755 /dev/stdin "$out/libexec/desktopctl/ssh-shims/xdg-open" <<EOF
 #!${runtimeShell}
 export DESKTOPCTL_SHIM_DIR="$out/libexec/desktopctl/ssh-shims"
-exec "$out/bin/desktopctl" bridge "$subcmd" "\$@"
+exec "$out/bin/desktopctl" bridge open "\$@"
 EOF
-    done
   '';
 
   meta = {

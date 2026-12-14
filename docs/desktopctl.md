@@ -102,3 +102,12 @@ streams (such as BlueZ discovery) must drain continuously into a `Notify`.
 stdout and stderr file descriptors, so a standard `Command::output()` or
 `Stdio::piped()` call blocks until the clipboard is overwritten by another app.
 Callers must pass `Stdio::null()` for both `stdout` and `stderr` and `wait()`.
+
+### Remote SSH clipboard runs a data-control server instead of forwarding Wayland
+Wayland clipboard transfers pass pipe FDs over `SCM_RIGHTS`, which OpenSSH
+streamlocal forwarding drops, and forwarding the compositor socket would break
+the bridge's isolation invariant, so `desktopctl-bridge-wayland` serves a
+clipboard-only Wayland socket (`ext_data_control_v1` / `zwlr_data_control_v1`)
+on the remote host. Alacritty carries
+`patches/alacritty/ssh-bridge-drop-and-image-paste.patch` because upstream has
+no config hooks for `DroppedFile` or image `Action::Paste`.

@@ -86,7 +86,7 @@
     netcat-openbsd
     mission-center
     neovide
-    alacritty
+    optimized.alacritty
     ghostty
     tmux
     discord

@@ -1,0 +1,136 @@
+diff -ruN a/alacritty/src/event.rs b/alacritty/src/event.rs
+--- a/alacritty/src/event.rs	2026-12-14 14:12:27.096899869 -0500
++++ b/alacritty/src/event.rs	2026-12-14 14:12:27.112912353 -0500
+@@ -544,6 +544,7 @@
+     Terminal(TerminalEvent),
+     ConfigReload(PathBuf),
+     Message(Message),
++    Paste(String),
+     Scroll(Scroll),
+     CreateWindow(WindowOptions),
+     #[cfg(unix)]
+@@ -1843,6 +1844,7 @@
+             WinitEvent::UserEvent(Event { payload, .. }) => match payload {
+                 EventType::SearchNext => self.ctx.goto_match(None),
+                 EventType::Scroll(scroll) => self.ctx.scroll(scroll),
++                EventType::Paste(text) => self.ctx.paste(&text, true),
+                 EventType::BlinkCursor => {
+                     // Only change state when timeout isn't reached, since we could get
+                     // BlinkCursor and BlinkCursorTimeout events at the same time.
+@@ -2005,8 +2007,18 @@
+                         *self.ctx.occluded = occluded;
+                     },
+                     WindowEvent::DroppedFile(path) => {
+-                        let path: String = path.to_string_lossy().into();
+-                        self.ctx.paste(&(path + " "), true);
++                        #[cfg(unix)]
++                        {
++                            let proxy = self.ctx.event_proxy.clone();
++                            let shell_pid = self.ctx.shell_pid;
++                            let window_id = self.ctx.window().id();
++                            queue_dropped_file(proxy, window_id, shell_pid, path);
++                        }
++                        #[cfg(not(unix))]
++                        {
++                            let path: String = path.to_string_lossy().into();
++                            self.ctx.paste(&(path + " "), true);
++                        }
+                     },
+                     WindowEvent::CursorLeft { .. } => {
+                         self.ctx.mouse.inside_text_area = false;
+@@ -2069,6 +2081,43 @@
+     }
+ }
+ 
++#[cfg(unix)]
++fn queue_dropped_file(
++    proxy: EventLoopProxy<Event>,
++    window_id: WindowId,
++    shell_pid: u32,
++    path: PathBuf,
++) {
++    use std::process::Command;
++    use std::sync::{OnceLock, mpsc};
++
++    type DropJob = (EventLoopProxy<Event>, WindowId, u32, PathBuf);
++    static DROP_TX: OnceLock<mpsc::Sender<DropJob>> = OnceLock::new();
++
++    let tx = DROP_TX.get_or_init(|| {
++        let (tx, rx) = mpsc::channel::<DropJob>();
++        let _ = std::thread::Builder::new().name("drop-resolver".into()).spawn(move || {
++            while let Ok((proxy, window_id, shell_pid, path)) = rx.recv() {
++                let resolved = Command::new("desktopctl")
++                    .args(["bridge", "resolve-drop", "--pid", &shell_pid.to_string(), "--"])
++                    .arg(&path)
++                    .output()
++                    .ok()
++                    .filter(|out| out.status.success() && !out.stdout.is_empty())
++                    .and_then(|out| String::from_utf8(out.stdout).ok())
++                    .unwrap_or_else(|| path.to_string_lossy().into_owned());
++                let _ = proxy.send_event(Event::new(EventType::Paste(resolved + " "), window_id));
++            }
++        });
++        tx
++    });
++
++    if tx.send((proxy.clone(), window_id, shell_pid, path.clone())).is_err() {
++        let text = path.to_string_lossy().into_owned() + " ";
++        let _ = proxy.send_event(Event::new(EventType::Paste(text), window_id));
++    }
++}
++
+ #[derive(Debug, Clone)]
+ pub struct EventProxy {
+     proxy: EventLoopProxy<Event>,
+diff -ruN a/alacritty/src/input/mod.rs b/alacritty/src/input/mod.rs
+--- a/alacritty/src/input/mod.rs	2026-12-14 14:12:27.097917555 -0500
++++ b/alacritty/src/input/mod.rs	2026-12-14 14:12:27.113123878 -0500
+@@ -326,7 +326,19 @@
+             Action::ClearSelection => ctx.clear_selection(),
+             Action::Paste => {
+                 let text = ctx.clipboard_mut().load(ClipboardType::Clipboard);
+-                ctx.paste(&text, true);
++                if !text.is_empty() {
++                    ctx.paste(&text, true);
++                } else if clipboard_has_image() {
++                    let ctrl_v = if ctx.terminal().mode().intersects(
++                        TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC,
++                    ) {
++                        &b"\x1b[118;5u"[..]
++                    } else {
++                        &b"\x16"[..]
++                    };
++                    ctx.on_terminal_input_start();
++                    ctx.write_to_pty(ctrl_v);
++                }
+             },
+             Action::PasteSelection => {
+                 let text = ctx.clipboard_mut().load(ClipboardType::Selection);
+@@ -1148,6 +1160,27 @@
+     }
+ }
+ 
++fn clipboard_has_image() -> bool {
++    #[cfg(all(feature = "wayland", not(any(target_os = "macos", windows))))]
++    {
++        if std::env::var_os("WAYLAND_DISPLAY").is_none_or(|v| v.is_empty()) {
++            return false;
++        }
++        return std::process::Command::new("wl-paste")
++            .arg("--list-types")
++            .output()
++            .ok()
++            .filter(|out| out.status.success())
++            .is_some_and(|out| {
++                String::from_utf8_lossy(&out.stdout)
++                    .lines()
++                    .any(|line| line.trim().starts_with("image/"))
++            });
++    }
++    #[cfg(not(all(feature = "wayland", not(any(target_os = "macos", windows)))))]
++    false
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;

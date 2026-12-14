@@ -82,5 +82,6 @@ in
     ripgrep = optimize.rust prev.ripgrep;
     fd = optimize.rust prev.fd;
     desktopctl = optimize.rust prev.desktopctl;
+    alacritty = optimize.rust prev.alacritty;
   };
 }

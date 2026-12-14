@@ -17,6 +17,28 @@
     Install.WantedBy = [ "graphical-session.target" ];
   };
 
+  # Socket-activated clipboard-only Wayland server for remote SSH sessions (docs/desktopctl.md).
+  systemd.user.sockets.desktopctl-bridge-wayland = {
+    Unit.Description = "desktopctl SSH clipboard Wayland socket";
+    Socket = {
+      ListenStream = "%t/desktopctl-bridge";
+      SocketMode = "0600";
+    };
+    Install.WantedBy = [ "sockets.target" ];
+  };
+
+  systemd.user.services.desktopctl-bridge-wayland = {
+    Unit = {
+      Description = "desktopctl SSH clipboard Wayland server";
+      Requires = [ "desktopctl-bridge-wayland.socket" ];
+    };
+    Service = {
+      ExecStart = "${lib.getExe pkgs.optimized.desktopctl} bridge wayland-clipboard";
+      Restart = "on-failure";
+      RestartSec = 1;
+    };
+  };
+
   # ── AirDrop's context-menu entries ([[airdrop]]) ──────────────────────
   # Helium loads the extension in desktopctl/browser (home/packages.nix).
   home.file.".config/net.imput.helium/NativeMessagingHosts/desktopctl.airdrop.json".text =

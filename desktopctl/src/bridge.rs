@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
     os::unix::{
         fs::PermissionsExt,
@@ -20,7 +20,7 @@ use std::{
     time::Duration,
 };
 
-const BRIDGE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const BRIDGE_TIMEOUT: Duration = Duration::from_secs(10);
 const CWD_TIMEOUT: Duration = Duration::from_millis(300);
 const PORT_PROBE_TIMEOUT: Duration = Duration::from_millis(50);
 
@@ -31,17 +31,14 @@ pub(crate) enum BridgeCommand {
         /// URL to open in the local browser.
         url: String,
     },
-    /// Shim for wl-paste that reads the local Wayland clipboard over the bridge.
-    #[command(name = "wl-paste")]
-    WlPaste {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-    /// Shim for wl-copy that writes the local Wayland clipboard over the bridge.
-    #[command(name = "wl-copy")]
-    WlCopy {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
+    /// Serve a clipboard-only Wayland display backed by the SSH bridge.
+    WaylandClipboard {
+        /// Wayland socket path to bind; defaults to systemd socket activation or $XDG_RUNTIME_DIR/desktopctl-bridge.
+        #[arg(long)]
+        socket: Option<PathBuf>,
+        /// Override the desktopctl bridge socket path.
+        #[arg(long)]
+        bridge_socket: Option<PathBuf>,
     },
     /// Report the remote shell's current working directory over the bridge.
     Cwd {
@@ -57,6 +54,14 @@ pub(crate) enum BridgeCommand {
     Upload {
         /// Local paths to upload; omit to upload files or an image from the clipboard.
         paths: Vec<PathBuf>,
+    },
+    /// Upload a dropped local file over SSH if `pid` owns an active SSH session, printing the resulting path.
+    ResolveDrop {
+        /// Local process PID (e.g. terminal child shell PID) to inspect for an SSH session.
+        #[arg(long)]
+        pid: i64,
+        /// Dropped local file path.
+        path: PathBuf,
     },
 }
 
@@ -138,23 +143,6 @@ pub(crate) enum SshCmdTarget {
     Destination { args_for_g: Vec<String> },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct WlPasteArgs {
-    pub list_types: bool,
-    pub mime: Option<String>,
-    pub primary: bool,
-    pub no_newline: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct WlCopyArgs {
-    pub mime: Option<String>,
-    pub primary: bool,
-    pub clear: bool,
-    pub trim_newline: bool,
-    pub text: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TcpSocketEntry {
     pub local_ip: IpAddr,
@@ -181,11 +169,14 @@ pub(crate) fn remote_socket_path() -> io::Result<PathBuf> {
 pub(crate) fn run(command: BridgeCommand) -> Result<()> {
     match command {
         BridgeCommand::Open { url } => run_open(&url),
-        BridgeCommand::WlPaste { args } => run_wl_paste(&args),
-        BridgeCommand::WlCopy { args } => run_wl_copy(&args),
+        BridgeCommand::WaylandClipboard {
+            socket,
+            bridge_socket,
+        } => crate::wayland_clipboard::run(socket, bridge_socket),
         BridgeCommand::Cwd { path } => run_cwd(&path),
         BridgeCommand::OpenUrl { url } => run_open_url(&url),
         BridgeCommand::Upload { paths } => run_upload(&paths),
+        BridgeCommand::ResolveDrop { pid, path } => run_resolve_drop(pid, &path),
     }
 }
 
@@ -201,103 +192,6 @@ fn run_open(url: &str) -> Result<()> {
         Ok(_) => Ok(()),
         Err(error) if ipc::socket_unavailable(error.as_ref()) => {
             exec_real_command("xdg-open", &[url.to_owned()])
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn run_wl_paste(args: &[String]) -> Result<()> {
-    let parsed = match parse_wl_paste_args(args) {
-        Ok(parsed) => parsed,
-        Err(_) => return exec_real_command("wl-paste", args),
-    };
-    let socket = remote_socket_path()?;
-    if parsed.list_types {
-        let request = BridgeRequest::ClipboardList {
-            primary: parsed.primary,
-        };
-        match send_bridge::<ClipboardListResponse>(&socket, &request, BRIDGE_TIMEOUT) {
-            Ok(resp) => {
-                if resp.types.is_empty() {
-                    std::process::exit(1);
-                }
-                let mut stdout = io::stdout().lock();
-                for mime in resp.types {
-                    writeln!(stdout, "{mime}")?;
-                }
-                Ok(())
-            }
-            Err(error) if ipc::socket_unavailable(error.as_ref()) => {
-                exec_real_command("wl-paste", args)
-            }
-            Err(error) => Err(error),
-        }
-    } else {
-        let request = BridgeRequest::ClipboardRead {
-            mime: parsed.mime,
-            primary: parsed.primary,
-            no_newline: parsed.no_newline,
-        };
-        match send_bridge::<ClipboardReadResponse>(&socket, &request, BRIDGE_TIMEOUT) {
-            Ok(resp) => {
-                if !resp.found {
-                    std::process::exit(1);
-                }
-                let bytes = base64_decode(&resp.data_b64)?;
-                let mut stdout = io::stdout().lock();
-                stdout.write_all(&bytes)?;
-                stdout.flush()?;
-                Ok(())
-            }
-            Err(error) if ipc::socket_unavailable(error.as_ref()) => {
-                exec_real_command("wl-paste", args)
-            }
-            Err(error) => Err(error),
-        }
-    }
-}
-
-fn run_wl_copy(args: &[String]) -> Result<()> {
-    let parsed = match parse_wl_copy_args(args) {
-        Ok(parsed) => parsed,
-        Err(_) => return exec_real_command("wl-copy", args),
-    };
-    let socket = remote_socket_path()?;
-
-    // Probe socket availability before consuming stdin so local fallback keeps stdin intact.
-    if let Err(error) = UnixStream::connect(&socket)
-        && is_io_unavailable(&error)
-    {
-        return exec_real_command("wl-copy", args);
-    }
-
-    let mut raw = if parsed.clear {
-        Vec::new()
-    } else if let Some(text) = parsed.text {
-        text.into_bytes()
-    } else {
-        let mut buf = Vec::new();
-        io::stdin().read_to_end(&mut buf)?;
-        buf
-    };
-
-    if parsed.trim_newline && raw.ends_with(b"\n") {
-        raw.pop();
-        if raw.ends_with(b"\r") {
-            raw.pop();
-        }
-    }
-
-    let request = BridgeRequest::ClipboardWrite {
-        mime: parsed.mime,
-        primary: parsed.primary,
-        clear: parsed.clear,
-        data_b64: base64_encode(&raw),
-    };
-    match send_bridge::<serde_json::Value>(&socket, &request, BRIDGE_TIMEOUT) {
-        Ok(_) => Ok(()),
-        Err(error) if ipc::socket_unavailable(error.as_ref()) => {
-            exec_real_command("wl-copy", args)
         }
         Err(error) => Err(error),
     }
@@ -372,7 +266,7 @@ fn query_remote_cwd(cm: &Path) -> Option<String> {
     resp.cwd
 }
 
-fn upload_local_paths(cm: &Path, remote_cwd: &str, paths: &[PathBuf]) -> Result<()> {
+fn scp_paths_to_remote(cm: &Path, remote_cwd: &str, paths: &[PathBuf]) -> Result<Vec<String>> {
     let mut missing = Vec::new();
     for path in paths {
         if !path.exists() {
@@ -395,15 +289,40 @@ fn upload_local_paths(cm: &Path, remote_cwd: &str, paths: &[PathBuf]) -> Result<
     };
     run_scp(cm, paths, &remote_target)?;
 
-    let uploaded: Vec<String> = paths
+    Ok(paths
         .iter()
         .filter_map(|path| path.file_name())
         .map(|name| join_remote_path(remote_cwd, &name.to_string_lossy()))
-        .collect();
+        .collect())
+}
+
+fn upload_local_paths(cm: &Path, remote_cwd: &str, paths: &[PathBuf]) -> Result<()> {
+    let uploaded = scp_paths_to_remote(cm, remote_cwd, paths)?;
     if !uploaded.is_empty() {
         copy_local_clipboard_text(&uploaded.join("\n"))?;
     }
     Ok(())
+}
+
+fn run_resolve_drop(pid: i64, path: &Path) -> Result<()> {
+    let resolved = resolve_drop_path(pid, path)?;
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(resolved.as_bytes())?;
+    stdout.flush()?;
+    Ok(())
+}
+
+fn resolve_drop_path(pid: i64, path: &Path) -> Result<String> {
+    let local = path.to_string_lossy().into_owned();
+    if !path.exists() {
+        return Ok(local);
+    }
+    let Some(cm) = resolve_control_path_from_pid(pid) else {
+        return Ok(local);
+    };
+    let remote_cwd = query_remote_cwd(&cm).unwrap_or_else(|| "~".to_owned());
+    let uploaded = scp_paths_to_remote(&cm, &remote_cwd, &[path.to_path_buf()])?;
+    Ok(uploaded.into_iter().next().unwrap_or(local))
 }
 
 fn upload_from_clipboard(cm: &Path, remote_cwd: &str) -> Result<()> {
@@ -546,7 +465,7 @@ fn resolve_active_remote_control_path() -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-fn send_bridge<T: DeserializeOwned>(
+pub(crate) fn send_bridge<T: DeserializeOwned>(
     socket_path: &Path,
     request: &BridgeRequest,
     timeout: Duration,
@@ -591,15 +510,6 @@ fn send_bridge<T: DeserializeOwned>(
     .into())
 }
 
-fn is_io_unavailable(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::NotFound
-            | io::ErrorKind::ConnectionRefused
-            | io::ErrorKind::ConnectionReset
-    )
-}
-
 fn exec_real_command(name: &str, args: &[String]) -> Result<()> {
     let shim_dir = env::var_os("DESKTOPCTL_SHIM_DIR").map(PathBuf::from);
     let real_bin = find_command_excluding(name, shim_dir.as_deref()).ok_or_else(|| {
@@ -611,13 +521,6 @@ fn exec_real_command(name: &str, args: &[String]) -> Result<()> {
 
     let mut cmd = Command::new(real_bin);
     cmd.args(args);
-    if env::var_os("WAYLAND_DISPLAY").is_some_and(|v| v == "desktopctl-bridge") {
-        if let Some(real_display) = detect_real_wayland_display() {
-            cmd.env("WAYLAND_DISPLAY", real_display);
-        } else {
-            cmd.env_remove("WAYLAND_DISPLAY");
-        }
-    }
 
     let status = cmd.status()?;
     if status.success() {
@@ -653,24 +556,6 @@ fn find_command_excluding(name: &str, excluded_dir: Option<&Path>) -> Option<Pat
         }
     }
     None
-}
-
-fn detect_real_wayland_display() -> Option<String> {
-    let runtime_dir = paths::xdg_runtime_dir().ok()?;
-    let mut entries: Vec<String> = fs::read_dir(runtime_dir)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_owned();
-            if name.starts_with("wayland-") && !name.ends_with(".lock") {
-                Some(name)
-            } else {
-                None
-            }
-        })
-        .collect();
-    entries.sort();
-    entries.into_iter().next()
 }
 
 pub(crate) fn loopback_port_listening(port: u16) -> bool {
@@ -948,120 +833,6 @@ fn b64_val(byte: u8) -> Result<u8> {
     }
 }
 
-pub(crate) fn parse_wl_paste_args(args: &[String]) -> std::result::Result<WlPasteArgs, String> {
-    let mut parsed = WlPasteArgs::default();
-    let mut i = 0;
-    while i < args.len() {
-        let arg = &args[i];
-        if let Some(mime) = arg.strip_prefix("--type=") {
-            parsed.mime = Some(mime.to_owned());
-        } else {
-            match arg.as_str() {
-                "-l" | "--list-types" => parsed.list_types = true,
-                "-p" | "--primary" => parsed.primary = true,
-                "-n" | "--no-newline" => parsed.no_newline = true,
-                "-t" | "--type" => {
-                    i += 1;
-                    let mime = args
-                        .get(i)
-                        .ok_or_else(|| "wl-paste: --type requires an argument".to_owned())?;
-                    parsed.mime = Some(mime.clone());
-                }
-                "--" => break,
-                other if other.starts_with('-') && other.len() > 2 && !other.starts_with("--") => {
-                    for (idx, ch) in other[1..].char_indices() {
-                        match ch {
-                            'l' => parsed.list_types = true,
-                            'p' => parsed.primary = true,
-                            'n' => parsed.no_newline = true,
-                            't' => {
-                                let rest = &other[1 + idx + ch.len_utf8()..];
-                                if rest.is_empty() {
-                                    i += 1;
-                                    let mime = args.get(i).ok_or_else(|| {
-                                        "wl-paste: -t requires an argument".to_owned()
-                                    })?;
-                                    parsed.mime = Some(mime.clone());
-                                } else {
-                                    parsed.mime = Some(rest.to_owned());
-                                }
-                                break;
-                            }
-                            _ => return Err(format!("unsupported wl-paste flag: -{ch}")),
-                        }
-                    }
-                }
-                other => return Err(format!("unsupported wl-paste argument: {other}")),
-            }
-        }
-        i += 1;
-    }
-    Ok(parsed)
-}
-
-pub(crate) fn parse_wl_copy_args(args: &[String]) -> std::result::Result<WlCopyArgs, String> {
-    let mut parsed = WlCopyArgs::default();
-    let mut positional = Vec::new();
-    let mut end_of_opts = false;
-    let mut i = 0;
-    while i < args.len() {
-        let arg = &args[i];
-        if end_of_opts || !arg.starts_with('-') || arg == "-" {
-            positional.push(arg.clone());
-            i += 1;
-            continue;
-        }
-        if let Some(mime) = arg.strip_prefix("--type=") {
-            parsed.mime = Some(mime.to_owned());
-        } else {
-            match arg.as_str() {
-                "-p" | "--primary" => parsed.primary = true,
-                "-c" | "--clear" => parsed.clear = true,
-                "-n" | "--trim-newline" => parsed.trim_newline = true,
-                "-f" | "--foreground" | "-o" | "--paste-once" => {}
-                "-t" | "--type" => {
-                    i += 1;
-                    let mime = args
-                        .get(i)
-                        .ok_or_else(|| "wl-copy: --type requires an argument".to_owned())?;
-                    parsed.mime = Some(mime.clone());
-                }
-                "--" => end_of_opts = true,
-                other if !other.starts_with("--") => {
-                    for (idx, ch) in other[1..].char_indices() {
-                        match ch {
-                            'p' => parsed.primary = true,
-                            'c' => parsed.clear = true,
-                            'n' => parsed.trim_newline = true,
-                            'f' | 'o' => {}
-                            't' => {
-                                let rest = &other[1 + idx + ch.len_utf8()..];
-                                if rest.is_empty() {
-                                    i += 1;
-                                    let mime = args.get(i).ok_or_else(|| {
-                                        "wl-copy: -t requires an argument".to_owned()
-                                    })?;
-                                    parsed.mime = Some(mime.clone());
-                                } else {
-                                    parsed.mime = Some(rest.to_owned());
-                                }
-                                break;
-                            }
-                            _ => return Err(format!("unsupported wl-copy flag: -{ch}")),
-                        }
-                    }
-                }
-                other => return Err(format!("unsupported wl-copy argument: {other}")),
-            }
-        }
-        i += 1;
-    }
-    if !positional.is_empty() {
-        parsed.text = Some(positional.join(" "));
-    }
-    Ok(parsed)
-}
-
 pub(crate) fn parse_ssh_connection(raw: &str) -> Option<(IpAddr, u16, IpAddr, u16)> {
     let mut parts = raw.split_whitespace();
     let local_ip: IpAddr = parts.next()?.parse().ok()?;
@@ -1284,7 +1055,7 @@ pub(crate) fn resolve_control_path_from_pid(root_pid: i64) -> Option<PathBuf> {
         .map(|s| parse_proc_net_unix(&s))
         .unwrap_or_default();
 
-    for pid in proc_util::descendants(root_pid) {
+    for pid in std::iter::once(root_pid).chain(proc_util::descendants(root_pid)) {
         if !is_ssh_pid(pid) {
             continue;
         }
@@ -1545,34 +1316,17 @@ Num       RefCount Protocol Flags    Type St Inode Path
     }
 
     #[test]
-    fn wl_paste_and_wl_copy_arg_parsers_handle_common_flags() {
-        let paste_args: Vec<String> = ["-pn", "--type=image/png"]
-            .into_iter()
-            .map(ToOwned::to_owned)
-            .collect();
-        assert_eq!(
-            parse_wl_paste_args(&paste_args).expect("valid paste args"),
-            WlPasteArgs {
-                list_types: false,
-                mime: Some("image/png".to_owned()),
-                primary: true,
-                no_newline: true,
-            }
-        );
+    fn resolve_drop_returns_local_path_when_no_ssh_session_exists() {
+        let temp = crate::test_support::TempDir::new("desktopctl-resolve-drop").expect("temp dir");
+        let file = temp.path().join("photo.png");
+        fs::write(&file, b"png").expect("write temp file");
 
-        let copy_args: Vec<String> = ["-t", "text/plain", "-n", "hello", "world"]
-            .into_iter()
-            .map(ToOwned::to_owned)
-            .collect();
+        let resolved =
+            resolve_drop_path(i64::from(std::process::id()), &file).expect("resolve local drop");
+        assert_eq!(resolved, file.to_string_lossy());
         assert_eq!(
-            parse_wl_copy_args(&copy_args).expect("valid copy args"),
-            WlCopyArgs {
-                mime: Some("text/plain".to_owned()),
-                primary: false,
-                clear: false,
-                trim_newline: true,
-                text: Some("hello world".to_owned()),
-            }
+            resolve_control_path_from_pid(i64::from(std::process::id())),
+            None
         );
     }
 }
