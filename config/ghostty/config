@@ -2,7 +2,7 @@
 # Theme-managed font and palette settings live in the generated fragment referenced below.
 config-file = ?theme.conf
 
-window-padding-x = 10
-window-padding-y = 10
+window-padding-x = 6
+window-padding-y = 6
 scrollback-limit-bytes = 50000000
 scrollback-compression = true
