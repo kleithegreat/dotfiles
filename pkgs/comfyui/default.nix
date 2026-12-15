@@ -7,6 +7,8 @@
 }:
 
 let
+  inherit (lib.strings) concatMapStringsSep;
+
   bump =
     version: hash: pkg:
     pkg.overridePythonAttrs (old: {
@@ -22,19 +24,26 @@ let
 
       comfy-aimdo = bump "0.6.2" "sha256-Kf8dPra8N7TxTdZpwgcvEVWOnjFIFMJ3Ol2pusH3PZM=" pyPrev.comfy-aimdo;
       # Its kernels build only under cudaSupport; without them ComfyUI has no fp8/fp4.
-      comfy-kitchen = bump "0.2.43" "sha256-sh4JxtnsqOhFd98cBQAXvhCuqLhBdBKQxoZOwm3NheY=" (
-        pyPrev.comfy-kitchen.override { cudaSupport = true; }
-      );
-      comfyui-embedded-docs = bump "0.5.19" "sha256-WUmwBk/BVY/xykRhIZiHZ5oKAthNRpWnhdL5a3+xoRY=" pyPrev.comfyui-embedded-docs;
-      comfyui-frontend-package = bump "1.61.13" "sha256-5tvBu0gMq6YRAgXpACago03Dal8WS2PeeqOJTb6uwyE=" pyPrev.comfyui-frontend-package;
+      # nixpkgs' --config-setting=--cuda-archs is ignored by setuptools, so set COMFY_CUDA_ARCHS to honor cudaCapabilities.
+      comfy-kitchen =
+        (bump "0.2.44" "sha256-hYEzKKwXtAV9l7L6ZKeTObeW7KMlOpuSBq2xBl3dXAQ=" (
+          pyPrev.comfy-kitchen.override { cudaSupport = true; }
+        )).overridePythonAttrs
+          (old: {
+            env = (old.env or { }) // {
+              COMFY_CUDA_ARCHS = concatMapStringsSep ";" pyFinal.torch.cudaPackages.flags.dropDots pyFinal.torch.cudaCapabilities;
+            };
+          });
+      comfyui-embedded-docs = bump "0.5.20" "sha256-3AKjgMD2EvOderJI4BROlImm5MTR9AlmdzzGIJxMVQ0=" pyPrev.comfyui-embedded-docs;
+      comfyui-frontend-package = bump "1.61.21" "sha256-AdKCZBRCHzvUj6sCaq2xOgoVa5xtgzcmr64wwBttfWk=" pyPrev.comfyui-frontend-package;
 
       comfyui-workflow-templates =
-        (bump "0.11.130" "sha256-s/2PLoK/6p6galESqAoDAVMKNK9/j+7oc5ukYgK4CqY=" pyPrev.comfyui-workflow-templates).overridePythonAttrs
+        (bump "0.11.135" "sha256-Ec7Fu1oNlq7pI7Ed89nZKQqX7C/cNvgvIm5nWsgfxGA=" pyPrev.comfyui-workflow-templates).overridePythonAttrs
           (old: {
             dependencies = old.dependencies ++ [ pyFinal.comfyui-workflow-templates-media-assets-03 ];
           });
-      comfyui-workflow-templates-core = bump "0.3.420" "sha256-FWj3+D08xgx8JKyFms7J0XkGjKk1renVcbRNN+lVS18=" pyPrev.comfyui-workflow-templates-core;
-      comfyui-workflow-templates-json = bump "0.1.155" "sha256-N+YAqLSz8Jh7Ka2jIa9CKz6mT2/VI1zHk5z1aX3NaE0=" pyPrev.comfyui-workflow-templates-json;
+      comfyui-workflow-templates-core = bump "0.3.425" "sha256-oQD1w0K6MdTzybM8xL/bFBDMGkIM/KTCA/XJp7kmnlo=" pyPrev.comfyui-workflow-templates-core;
+      comfyui-workflow-templates-json = bump "0.1.160" "sha256-KV7/3NYUbPipV6MoF+S7omg2HqYjiceS2+j/PKgcc40=" pyPrev.comfyui-workflow-templates-json;
       comfyui-workflow-templates-media-api = bump "0.3.84" "sha256-a9XEluNo5eQN2H3+JfBm4k1X82AoiLo9+AATqI0GAlk=" pyPrev.comfyui-workflow-templates-media-api;
       comfyui-workflow-templates-media-assets-01 = bump "0.1.48" "sha256-sSxDn1KoVFsKjjIej2LXqogaS9jcnIicO73pexDnEg8=" pyPrev.comfyui-workflow-templates-media-assets-01;
       comfyui-workflow-templates-media-assets-02 = bump "0.1.36" "sha256-b/AYiEv+Bh/+WPFKRjCqMjIAhenIEGUwtPqEJHl6mEw=" pyPrev.comfyui-workflow-templates-media-assets-02;
@@ -44,13 +53,13 @@ let
 
       comfyui-workflow-templates-media-assets-03 = pyFinal.buildPythonPackage (finalAttrs: {
         pname = "comfyui-workflow-templates-media-assets-03";
-        version = "0.1.12";
+        version = "0.1.16";
         pyproject = true;
 
         src = pyFinal.fetchPypi {
           pname = "comfyui_workflow_templates_media_assets_03";
           inherit (finalAttrs) version;
-          hash = "sha256-ElJkWPp2+WGXVZ5qaGGodtjjRjKcdE8kNq5HGFOmtfc=";
+          hash = "sha256-BAOm+qKCy+MVaRbiXOkmCm2VmvHUGooN01u8QjH1St8=";
         };
 
         build-system = [ pyFinal.setuptools ];
@@ -69,12 +78,12 @@ let
   };
 in
 (upstreamComfyui.override { python3 = python; }).overrideAttrs (finalAttrs: old: {
-  version = "0.48.0";
+  version = "0.49.0";
   __intentionallyOverridingVersion = true;
   src = fetchFromGitHub {
     owner = "Comfy-Org";
     repo = "ComfyUI";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-MnUjERfIQSEc5zlU0gfiogSoAHT+uWXUeZuRNk+y4GU=";
+    hash = "sha256-8ew1wqgDIgqUXKUAXRQ5+FZHdwvknhh82QBsMzGhPOM=";
   };
 })
