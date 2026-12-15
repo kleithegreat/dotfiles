@@ -107,6 +107,8 @@
         # The AirDrop context-menu entry ([[airdrop]]).
         "--load-extension=${../desktopctl/browser}"
         "--disk-cache-size=536870912"
+        # Hardware VA-API video decode (HEVC .mov on Intel iHD and NVIDIA via nvidia-vaapi-driver).
+        "--enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiOnNvidiaGPUs,VaapiIgnoreDriverChecks"
       ];
     })
     imv

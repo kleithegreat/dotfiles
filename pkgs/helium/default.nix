@@ -132,7 +132,9 @@ stdenv.mkDerivation {
     substituteInPlace "$out/libexec/helium/helium-wrapper" \
       --replace-fail 'CHROME_VERSION_EXTRA="custom"' 'CHROME_VERSION_EXTRA="nixos"'
 
+    # NVD_SINGLE_BUFFER avoids Chromium's DRM modifier CHECK on small YUV surfaces (nvidia-vaapi-driver #474); inert on Intel.
     makeWrapper "$out/libexec/helium/helium-wrapper" "$out/bin/helium" \
+      --set NVD_SINGLE_BUFFER 1 \
       --prefix LD_LIBRARY_PATH : "${runtimeLibraryPath}" \
       --prefix XDG_DATA_DIRS : "${runtimeDataDirs}" \
       --suffix PATH : "${lib.makeBinPath [ xdg-utils ]}" \
