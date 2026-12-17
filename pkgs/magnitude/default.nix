@@ -65,6 +65,8 @@ stdenvNoCC.mkDerivation {
       --set-default MAGNITUDE_ICN_PATH "$inference_dir/installation.json" \
       --prefix NIX_LD_LIBRARY_PATH : "$lib_path"
 
+    install -D --mode=0644 ${./magnitude.svg} "$out/share/icons/hicolor/scalable/apps/magnitude.svg"
+
     runHook postInstall
   '';
 

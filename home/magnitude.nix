@@ -22,6 +22,7 @@ in
   xdg.desktopEntries.magnitude = {
     name = "Magnitude";
     genericName = "Local AI";
+    icon = "magnitude";
     exec = toString (
       pkgs.writeShellScript "magnitude-open" /* bash */ ''
         systemctl --user start magnitude-serve.service
