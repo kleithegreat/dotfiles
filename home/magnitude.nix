@@ -7,7 +7,8 @@ in
   home.packages = [ pkgs.magnitude ];
 
   # Started on demand by the launcher entry, never at login.
-  systemd.user.services.magnitude = {
+  # Not `magnitude.service`: Magnitude claims that name, see docs/nix.md.
+  systemd.user.services.magnitude-serve = {
     Unit.Description = "Magnitude local inference server and app";
     Service = {
       ExecStart = "${magnitude} serve";
@@ -23,7 +24,7 @@ in
     genericName = "Local AI";
     exec = toString (
       pkgs.writeShellScript "magnitude-open" /* bash */ ''
-        systemctl --user start magnitude.service
+        systemctl --user start magnitude-serve.service
         exec ${magnitude} app open
       ''
     );

@@ -154,3 +154,7 @@ into `/nix/store`. `magnitude-service` clears `LD_LIBRARY_PATH` when spawning
 `magnitude-inference`, so `libcuda.so.1` and `runtime/libnvrtc.so.12` reach it only
 through the wrapper's `NIX_LD_LIBRARY_PATH` and `nix-ld`; an `LD_LIBRARY_PATH`
 prefix looks like it should work and silently does nothing.
+`magnitude serve` treats any `~/.config/systemd/user/magnitude.service` as a
+unit an older Magnitude generated and tries to retire it; a home-manager symlink
+there fails with `Legacy unit must be a bounded regular file owned by this user`,
+which reads like a permissions problem but is a name collision.
