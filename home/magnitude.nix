@@ -19,6 +19,16 @@ in
     };
   };
 
+  systemd.user.services.magnitude-tray = {
+    Unit = {
+      Description = "Magnitude tray icon";
+      BindsTo = [ "magnitude-serve.service" ];
+      After = [ "magnitude-serve.service" ];
+    };
+    Service.ExecStart = lib.getExe pkgs.magnitude-tray;
+    Install.WantedBy = [ "magnitude-serve.service" ];
+  };
+
   xdg.desktopEntries.magnitude = {
     name = "Magnitude";
     genericName = "Local AI";

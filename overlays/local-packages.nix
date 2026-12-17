@@ -36,6 +36,7 @@ final: prev: {
   linux-devmgmt = final.callPackage ../pkgs/linux-devmgmt { };
   mactahoe-icon-theme = final.callPackage ../pkgs/mactahoe-icon-theme { };
   magnitude = final.callPackage ../pkgs/magnitude { };
+  magnitude-tray = final.callPackage ../pkgs/magnitude-tray { };
   kdePackages = prev.kdePackages.overrideScope (kfinal: kprev: {
     union = kprev.union.overrideAttrs (old: {
       patches = (old.patches or [ ]) ++ [
