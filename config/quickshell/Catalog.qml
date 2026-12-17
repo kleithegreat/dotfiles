@@ -18,9 +18,9 @@ QtObject {
         { label: "Iosevka", value: "Iosevka Nerd Font" }
     ]
 
-    readonly property var iconThemes: ["Neuwaita", "MoreWaita", "Colloid", "Colloid-Dark", "Colloid-Light", "Papirus-Dark", "Papirus", "Papirus-Light", "Adwaita", "hicolor"]
+    readonly property var iconThemes: ["Neuwaita", "MoreWaita", "Colloid", "Colloid-Dark", "Colloid-Light", "MacTahoe", "MacTahoe-dark", "MacTahoe-light", "Papirus-Dark", "Papirus", "Papirus-Light", "Adwaita", "hicolor"]
 
-    readonly property var cursorThemes: ["Adwaita", "BreezeX-RosePine-Linux", "BreezeX-RosePineDawn-Linux", "Bibata-Modern-Classic", "Bibata-Modern-Ice", "Bibata-Original-Classic", "Bibata-Original-Ice", "macOS", "macOS-White"]
+    readonly property var cursorThemes: ["Adwaita", "BreezeX-RosePine-Linux", "BreezeX-RosePineDawn-Linux", "Bibata-Modern-Classic", "Bibata-Modern-Ice", "Bibata-Original-Classic", "Bibata-Original-Ice", "MacTahoe", "MacTahoe-dark", "macOS", "macOS-White"]
 
     readonly property var installed: {
         const families = Qt.fontFamilies();

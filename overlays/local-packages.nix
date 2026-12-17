@@ -34,6 +34,7 @@ final: prev: {
   ];
   laptop-panel-edid = final.callPackage ../pkgs/laptop-panel-edid { };
   linux-devmgmt = final.callPackage ../pkgs/linux-devmgmt { };
+  mactahoe-icon-theme = final.callPackage ../pkgs/mactahoe-icon-theme { };
   magnitude = final.callPackage ../pkgs/magnitude { };
   kdePackages = prev.kdePackages.overrideScope (kfinal: kprev: {
     union = kprev.union.overrideAttrs (old: {
