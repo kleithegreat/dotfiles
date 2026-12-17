@@ -93,8 +93,7 @@ to `sudo nixos-rebuild` (a plain user `--option system-features` is refused).
 
 ### AppImage apps need shell-parent launchers for Vicinae
 Vicinae's detached launch can take an AppImage/FHS wrapper handoff as success
-and lose the app, so the `lmstudio` overlay entry and `pkgs/bambu-studio` point their
-desktop files at `$out/bin/<app>-desktop`, which runs the binary *without*
+and lose the app, so `pkgs/bambu-studio` points its desktop file at `$out/bin/<app>-desktop`, which runs the binary *without*
 `exec`. Bambu stays on the Ubuntu AppImage (the nixpkgs source build is an
 untested beta; the Fedora one links removed WebKitGTK 4.0); locale errors on
 start mean a stale `language` key in `~/.config/BambuStudio/BambuStudio.conf`.
@@ -151,12 +150,7 @@ CVE-2020-8694); weigh that before copying it.
 `magnitude` and `magnitude-service` are Bun single-file executables (`dontFixup = true`,
 otherwise stripping/patchelf breaks their appended payload) and require
 `update-package.json` (`{"format":"docker"}`) so they do not try to self-update
-into `/nix/store`. `magnitude-service` explicitly clears `LD_LIBRARY_PATH` when
-spawning `magnitude-inference`, and inside LM Studio's `buildFHSEnv` `nix-ld` is
-absent (`NIX_LD_LIBRARY_PATH` is ignored), so `magnitude-inference` needs
-`patchelf --add-rpath` to find `libcuda.so.1` and `runtime/libnvrtc.so.12`.
-
-### LM Studio plugins must be deployed with `recursive = true`
-Node's `readdir({ withFileTypes: true })` reports `isDirectory() === false` for
-symlinked plugin directories, so linking `.lmstudio/extensions/plugins/local/magnitude`
-as a directory symlink silently hides the plugin from LM Studio.
+into `/nix/store`. `magnitude-service` clears `LD_LIBRARY_PATH` when spawning
+`magnitude-inference`, so `libcuda.so.1` and `runtime/libnvrtc.so.12` reach it only
+through the wrapper's `NIX_LD_LIBRARY_PATH` and `nix-ld`; an `LD_LIBRARY_PATH`
+prefix looks like it should work and silently does nothing.

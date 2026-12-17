@@ -3,7 +3,6 @@
   stdenvNoCC,
   fetchurl,
   makeWrapper,
-  patchelf,
   addDriverRunpath,
   stdenv,
   vulkan-loader,
@@ -42,10 +41,7 @@ stdenvNoCC.mkDerivation {
   # Bun single-file executables append their payload to the ELF; stripping or patchelf breaks them.
   dontFixup = true;
 
-  nativeBuildInputs = [
-    makeWrapper
-    patchelf
-  ];
+  nativeBuildInputs = [ makeWrapper ];
 
   installPhase = /* bash */ ''
     runHook preInstall
@@ -64,12 +60,9 @@ stdenvNoCC.mkDerivation {
 
     tar --extract --gzip --no-same-owner --file "${icnSrc}" --directory "$inference_dir"
     printf '{"schemaVersion":1,"nativeBuild":"%s"}\n' "${nativeBuild}" > "$inference_dir/installation.json"
-    # magnitude-service clears LD_LIBRARY_PATH on spawn, and LM Studio runs inside buildFHSEnv where nix-ld is absent.
-    patchelf --add-rpath "$lib_path" "$inference_dir/bin/magnitude-inference"
 
     makeWrapper "$base/cli/current/magnitude" "$out/bin/magnitude" \
       --set-default MAGNITUDE_ICN_PATH "$inference_dir/installation.json" \
-      --prefix LD_LIBRARY_PATH : "$lib_path" \
       --prefix NIX_LD_LIBRARY_PATH : "$lib_path"
 
     runHook postInstall

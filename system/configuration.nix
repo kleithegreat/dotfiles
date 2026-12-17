@@ -15,7 +15,6 @@ let
     "dd-cli"
     "discord"
     "discord-unwrapped"
-    "lmstudio"
     "magnitude"
     "obsidian"
     "slack"
