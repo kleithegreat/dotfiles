@@ -24,6 +24,7 @@ in
     ./magnitude.nix
     ./neovim.nix
     ./packages.nix
+    ./pi.nix
     ./xdg.nix
   ];
 

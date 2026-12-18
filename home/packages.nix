@@ -151,7 +151,6 @@
     man-pages-posix
     claude-code
     codex
-    pi-coding-agent
     antigravity-cli
     t3code
   ] ++ (with kdePackages; [

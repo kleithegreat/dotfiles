@@ -48,6 +48,7 @@ final: prev: {
     });
   });
   neuwaita = final.callPackage ../pkgs/neuwaita { };
+  pi-subagents = final.callPackage ../pkgs/pi-subagents { };
   srbminer = final.callPackage ../pkgs/srbminer { };
   # kdePackages.sddm wraps this scope's sddm; the patch keeps a greeter after TerminateSession (docs/hyprland.md).
   qt6Packages = prev.qt6Packages.overrideScope (qfinal: qprev: {
