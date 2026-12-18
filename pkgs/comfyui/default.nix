@@ -3,6 +3,7 @@
   lib,
   fetchFromGitHub,
   python3,
+  stdenv,
   upstreamComfyui,
 }:
 
@@ -21,6 +22,23 @@ let
     packageOverrides = pyFinal: pyPrev: {
       torch = pyFinal.torch-bin;
       torchvision = pyFinal.torchvision-bin;
+      triton-bin = pyPrev.triton-bin.overridePythonAttrs (old: {
+        dontStrip = false;
+        stripDebugList = [ "${python.sitePackages}/triton/_C" ];
+        stripDebugFlags = [ "--strip-unneeded" ];
+        postFixup = old.postFixup + /* bash */ ''
+          cd "$out/${python.sitePackages}"
+          substituteInPlace triton-*.dist-info/entry_points.txt \
+            --replace-fail "amd = triton.backends.amd" ""
+          # Triton uses backends/nvidia/bin/ptxas; the legacy symlink pins all of nvcc.
+          rm triton/third_party/cuda/bin/ptxas
+          rm --recursive triton/backends/amd
+          rm triton/backends/nvidia/lib/cupti/*.a
+        '' + lib.optionalString (builtins.all (cap: lib.versionOlder cap "9.0") pyFinal.torch.cudaCapabilities) /* bash */ ''
+          rm triton/backends/nvidia/bin/ptxas-blackwell
+          rm --recursive triton/backends/nvidia/lib/cupti-blackwell
+        '';
+      });
 
       comfy-aimdo = bump "0.6.2" "sha256-Kf8dPra8N7TxTdZpwgcvEVWOnjFIFMJ3Ol2pusH3PZM=" pyPrev.comfy-aimdo;
       # Its kernels build only under cudaSupport; without them ComfyUI has no fp8/fp4.
@@ -80,6 +98,9 @@ in
 (upstreamComfyui.override { python3 = python; }).overrideAttrs (finalAttrs: old: {
   version = "0.49.0";
   __intentionallyOverridingVersion = true;
+  postInstall = /* bash */ ''
+    wrapProgram "$out/bin/comfyui" --suffix PATH : ${lib.makeBinPath [ stdenv.cc ]}
+  '';
   src = fetchFromGitHub {
     owner = "Comfy-Org";
     repo = "ComfyUI";

@@ -14,8 +14,7 @@ QtObject {
         { label: "Commit Mono", value: "CommitMono Nerd Font" },
         { label: "Recursive Mono", value: "RecMonoLinear Nerd Font" },
         { label: "Cozette", value: "CozetteVector Nerd Font" },
-        { label: "Fira Code", value: "FiraCode Nerd Font" },
-        { label: "Iosevka", value: "Iosevka Nerd Font" }
+        { label: "Fira Code", value: "FiraCode Nerd Font" }
     ]
 
     readonly property var iconThemes: ["Neuwaita", "MoreWaita", "Colloid", "Colloid-Dark", "Colloid-Light", "MacTahoe", "MacTahoe-dark", "MacTahoe-light", "Papirus-Dark", "Papirus", "Papirus-Light", "Adwaita", "hicolor"]

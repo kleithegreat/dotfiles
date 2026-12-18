@@ -8,8 +8,6 @@ let
     "antigravity-ide"
     "apple_cursor"
     "bambu-studio"
-    "chatgpt"
-    "chatgpt-primary-runtime"
     "claude-code"
     "copilot-language-server"
     "dd-cli"
@@ -71,6 +69,7 @@ in
   imports = [
     ./users.nix
     ./services.nix
+    # ./ableton-live.nix
     inputs.owly.nixosModules.default
   ];
 
@@ -83,7 +82,6 @@ in
   ];
   boot.kernelModules = [
     "kvm-intel"
-    "ntsync" # ableton-wine's Wine requires /dev/ntsync
     # The sysctls below would autoload these behind every pending driver probe.
     "tcp_bbr"
     "sch_fq"
@@ -276,7 +274,6 @@ in
   fonts.packages = with pkgs; [
     nerd-fonts.jetbrains-mono
     nerd-fonts.fira-code
-    nerd-fonts.iosevka
     nerd-fonts.recursive-mono
     nerd-fonts.commit-mono
     cozette-nerd-font

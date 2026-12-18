@@ -79,7 +79,7 @@ in
     extraPackages = with pkgs; [
       bend2-lsp
       clang-tools
-      ltex-ls-plus
+      (ltex-ls-plus.override { jre_headless = jdk25; })
       lua-language-server
       nixd
       nixfmt

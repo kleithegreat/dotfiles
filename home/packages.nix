@@ -98,7 +98,6 @@
     libreoffice
     vscode
     antigravity-ide
-    chatgpt
     comfyui
     (helium.override {
       commandLineArgs = [
@@ -126,7 +125,6 @@
     qbittorrent
     telegram-desktop
     pavucontrol
-    ableton-wine
     bambu-studio
     pandoc
     hyprpolkitagent
