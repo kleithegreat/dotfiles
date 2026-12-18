@@ -3,6 +3,7 @@
   stdenvNoCC,
   fetchurl,
   makeWrapper,
+  jq,
   addDriverRunpath,
   stdenv,
   vulkan-loader,
@@ -12,7 +13,6 @@
 
 let
   version = "0.3.37";
-  nativeBuild = "0.1.0+src.23a20b7b254354c1eb2a802d";
 
   cliSrc = fetchurl {
     url = "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev/cli%40${version}/magnitude-cli-only-linux-x64-gnu.tar.gz";
@@ -41,7 +41,10 @@ stdenvNoCC.mkDerivation {
   # Bun single-file executables append their payload to the ELF; stripping or patchelf breaks them.
   dontFixup = true;
 
-  nativeBuildInputs = [ makeWrapper ];
+  nativeBuildInputs = [
+    makeWrapper
+    jq
+  ];
 
   installPhase = /* bash */ ''
     runHook preInstall
@@ -59,7 +62,9 @@ stdenvNoCC.mkDerivation {
     ln --symbolic "${version}" "$base/cli/current"
 
     tar --extract --gzip --no-same-owner --file "${icnSrc}" --directory "$inference_dir"
-    printf '{"schemaVersion":1,"nativeBuild":"%s"}\n' "${nativeBuild}" > "$inference_dir/installation.json"
+    ${stdenv.cc.bintools.dynamicLinker} --library-path "${lib.makeLibraryPath [ stdenv.cc.cc.lib ]}" \
+      "$inference_dir/bin/magnitude-inference" version --json \
+      | jq --compact-output '{schemaVersion: 1, nativeBuild: .native_build}' > "$inference_dir/installation.json"
 
     makeWrapper "$base/cli/current/magnitude" "$out/bin/magnitude" \
       --set-default MAGNITUDE_ICN_PATH "$inference_dir/installation.json" \
