@@ -10,11 +10,13 @@
 - The nodes reach it over the wired LAN (`enp4s0`, a DHCP reservation for
   `192.168.8.131`), never over Wi-Fi or Tailscale: the export admits the nodes'
   own addresses, so their traffic must arrive without NAT.
+- From the desktop, prefer the wired LAN for homelab addresses and use the
+  Brume's Tailscale subnet route when away.
 
 ## Quirks
 
 ### Tailscale's subnet route shadows the wired LAN
-The Brume advertises `192.168.8.0/24`, and Tailscale's policy-routing table is
-consulted before `main`, so with `--accept-routes` every packet to the homelab
-goes through the tunnel and arrives SNATed as the Brume, which the export
-rejects.
+Route metrics alone cannot keep NFS replies on Ethernet: Tailscale looks up
+`192.168.8.0/24` before Linux checks `main`. Checking `main` first without
+suppressing broader routes would let a default gateway on an unrelated
+network swallow homelab traffic.

@@ -10,6 +10,7 @@ let
   ];
   homelabIps = map (n: n.hostName) homelabNodes;
   homelabIpSet = concatStringsSep ", " homelabIps;
+  inherit (config.networking.networkmanager.ensureProfiles.profiles.homelab.connection) interface-name;
 in
 {
   boot.initrd.availableKernelModules = [ "xhci_pci" "ahci" "nvme" "usbhid" "usb_storage" "sd_mod" ];
@@ -174,20 +175,28 @@ in
   };
   systemd.tmpfiles.rules = [ "d /srv/moneymachine/mirror 0755 kevin users -" ];
   networking.firewall.extraInputRules = ''
-    ip saddr { ${homelabIpSet} } tcp dport 2049 accept
+    iifname "${interface-name}" ip saddr { ${homelabIpSet} } tcp dport 2049 accept
   '';
   # OpenSSH replaces Tailscale SSH here so AcceptEnv works; additive with ~/.ssh/authorized_keys.
   users.users.kevin.linger = true;
   users.users.kevin.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMAWdzS1zSXlvHQBt+Op0BymXrP84mSY07Xbop3sy3u kevin@nixos-laptop"
   ];
-  # Its 192.168.8.0/24 subnet route would carry the wired LAN through the Brume;
-  # Tailscale SSH intercepts port 22 before OpenSSH's AcceptEnv runs (docs/theming.md).
-  services.tailscale.extraSetFlags = [ "--accept-routes=false" "--ssh=false" ];
-  # enp4s0 is an AP bridged to the homelab: internet prefers the Wi-Fi card and falls back here.
-  networking.networkmanager.settings.connection-homelab-bridge = {
-    match-device = "interface-name:enp4s0";
-    "ipv4.route-metric" = 700;
+  services.tailscale.extraSetFlags = [ "--accept-routes" "--ssh=false" ];
+  networking.networkmanager.settings.main.no-auto-default = interface-name;
+  networking.networkmanager.ensureProfiles.profiles.homelab = {
+    connection = {
+      id = "homelab";
+      type = "ethernet";
+      interface-name = "enp4s0";
+    };
+    ipv4 = {
+      method = "auto";
+      route-metric = 700; # Prefer Wi-Fi for internet access.
+      # Before Tailscale, accept only a /24 or more specific route from main (docs/homelab.md).
+      routing-rule1 = "priority 5200 to 192.168.8.0/24 suppress_prefixlength 23 table 254";
+    };
+    ipv6.method = "auto";
   };
 
   environment.systemPackages = [ pkgs.ctx ];
