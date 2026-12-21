@@ -6,16 +6,16 @@
 
 buildNpmPackage (finalAttrs: {
   pname = "pi-subagents";
-  version = "0.90.0";
+  version = "0.91.0";
 
   src = fetchFromGitHub {
     owner = "nicobailon";
     repo = "pi-subagents";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-I8vK89gZ2o6nTL3N0vvE2/BHJVGJMS4m/VspBlsGYvE=";
+    hash = "sha256-OuqiWwfX6fuO5z1Bfimtv2mIvp8nAeCdeSPVGcCB+UE=";
   };
 
-  npmDepsHash = "sha256-qtYTJJ+BN715N9tzLOOPyAM5wymO0jfbVPi0HtRNkZo=";
+  npmDepsHash = "sha256-2AYwgVIxZsdepjhjYa1k+B+MShkohgt2fMDRpcRmqtk=";
   npmBuildScript = "build:pkg";
 
   # The source package is private; the publishable package is what build:pkg writes to dist-pkg.
