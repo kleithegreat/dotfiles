@@ -91,6 +91,7 @@ in
     efiSupport = true;
     device = "nodev";
     useOSProber = false; # other EFI installs are chainloaded explicitly below, never discovered
+    memtest86.enable = true;
     extraEntries = ''
       menuentry "Windows Boot Manager" {
         search --set=root --file /EFI/Microsoft/Boot/bootmgfw.efi
