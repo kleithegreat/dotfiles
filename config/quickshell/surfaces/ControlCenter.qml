@@ -73,7 +73,7 @@ Drawer {
                 visible: Sys.AirDrop.available
                 icon: "airdrop"
                 title: "AirDrop"
-                detail: Sys.AirDrop.visible_ ? "Everyone · " + Sys.AirDrop.minutesLeft + " min" : Sys.AirDrop.pausesWifi ? "Off · pauses Wi-Fi" : "Off"
+                detail: Sys.AirDrop.visible_ ? "Everyone · " + Sys.AirDrop.minutesLeft + " min" : "Off"
                 on: Sys.AirDrop.visible_
                 pending: Sys.AirDrop.busy
                 onClicked: Sys.AirDrop.setVisible(!Sys.AirDrop.visible_)

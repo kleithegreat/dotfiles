@@ -38,9 +38,11 @@ Open issues and pending validations. Delete entries when resolved.
       Control Center and Settings and follow the stem, the three batteries
       match iOS, and taking a pod out pauses playback while putting it back
       resumes it.
-- [ ] AirDrop (`docs/airdrop.md`) with an iPhone. Repeat a file transfer
-      each way on the XPS in concurrent mode and check that Wi-Fi stays up
-      until Everyone turns off after 10 minutes. Also check "Show in Files",
+- [ ] AirDrop (`docs/airdrop.md`): with Wi-Fi connected on the desktop and
+      XPS, confirm `owly doctor` says `concurrent`, transfer a file each way
+      with an iPhone and check Wi-Fi stays up through Everyone's 10-minute
+      timeout. If the AX200 passes, mark it tested and drop the desktop's
+      `allow_untested` and station pin. Also check "Show in Files",
       photo thumbnails (desktopctl logs unrecognized formats), the Nautilus
       and Super+Shift+A share entry points, and sending text and links.
 

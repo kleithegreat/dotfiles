@@ -12,9 +12,8 @@
   itself.
 - An offer always asks. Nothing is accepted unasked, and a received link is
   shown, never opened, until you open it. Files land in Downloads.
-- The radio is held only while visible or sharing. Where Owly runs exclusive,
-  Wi-Fi is down for exactly that long, and the shell says so before you turn
-  it on. The XPS's AX211 uses concurrent mode to keep Wi-Fi connected.
+- The radio is held only while visible or sharing. Keep an existing Wi-Fi
+  connection up on both the desktop's AX200 and the XPS's AX211.
 - Sharing starts from a context menu, as on a Mac: Nautilus's and Helium's
   (the extension in `desktopctl/browser/`), or Super+Shift+A for the selection
   anywhere. Text that is one link goes as that link, anything else as a note
@@ -23,7 +22,7 @@
 
 ## Quirks
 
-### The XPS's AirDrop needs a reachable IPv4 gateway
+### Concurrent AirDrop needs a reachable IPv4 gateway
 Concurrent mode runs beside an active Wi-Fi connection (with none, Owly runs
 exclusive instead), and Owly ends the session if the station changes channel
 or its gateway stops answering pings.

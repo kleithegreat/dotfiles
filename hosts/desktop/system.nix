@@ -96,6 +96,19 @@ in
   # Stationary: pinned, not geolocated (docs/sun-schedule.md). Ithaca, NY.
   environment.sessionVariables.DESKTOPCTL_LOCATION = "42.4440,-76.5019";
 
+  # ── AirDrop ───────────────────────────────────────────────────
+  # Keep the untested concurrent mode scoped to the AX200.
+  services.owly.settings = {
+    station = "wlp5s0";
+    allow_untested = true;
+  };
+  environment.etc."owly/drivers.toml".text = /* toml */ ''
+    [devices."8086:2723"]
+    status = "untested"
+    mode = "concurrent"
+    channels = [6]
+  '';
+
   # ── Heater ────────────────────────────────────────────────────
   # Wanted by nothing: the shell's Power pane starts and stops it.
   systemd.user.targets.heater.description = "Mine on the GPU and every core as a space heater";
