@@ -51,7 +51,7 @@ Drawer {
 
                 Ui.AppIcon {
                     anchors.centerIn: parent
-                    size: Metrics.iconLg
+                    size: Metrics.icon
                     iconName: String(entry.modelData.icon || "")
                     label: entry.modelData.title || entry.modelData.id || "?"
                 }
