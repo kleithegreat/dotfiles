@@ -572,7 +572,7 @@
         "type": "github"
       }
     },
-    "nixpkgs-claude": {
+    "nixpkgs-master": {
       "locked": {
         "lastModified": 1797980390,
         "narHash": "sha256-ud+Kt/YzXAyahDlmRwMCmbmTSZAWRTIyeh5y3wBmgGs=",
@@ -672,7 +672,7 @@
         "hyprland-plugins": "hyprland-plugins",
         "moneymachine": "moneymachine",
         "nixpkgs": "nixpkgs_3",
-        "nixpkgs-claude": "nixpkgs-claude",
+        "nixpkgs-master": "nixpkgs-master",
         "owly": "owly",
         "spicetify-nix": "spicetify-nix",
         "wallpapers": "wallpapers"

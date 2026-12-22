@@ -16,7 +16,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nixpkgs-claude.url = "github:NixOS/nixpkgs/master";
+    nixpkgs-master.url = "github:NixOS/nixpkgs/master";
     home-manager = {
       url = "github:nix-community/home-manager/master";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -112,7 +112,7 @@
       overlays.default =
         final: prev:
         import ./overlays/local-packages.nix { inherit inputs; } final prev
-        // import ./overlays/claude-code.nix { inherit (inputs) nixpkgs-claude; } final prev;
+        // import ./overlays/nixpkgs-master.nix { inherit (inputs) nixpkgs-master; } final prev;
 
       nixosConfigurations = hosts |> mapAttrs nixosHost;
 
