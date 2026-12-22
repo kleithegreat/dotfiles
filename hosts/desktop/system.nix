@@ -180,7 +180,7 @@ in
     })
     |> builtins.listToAttrs;
 
-  # ── The moneymachine user timer (diskguard) ──────────────────
+  # ── Recording health and local mirror verification ───────────
   home-manager.users.kevin.imports = [ inputs.moneymachine.homeManagerModules.default ];
 
   # ── Homelab mirror ─────────────────────────────────────────────

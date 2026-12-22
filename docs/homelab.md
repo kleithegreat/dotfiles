@@ -2,11 +2,10 @@
 
 ## Intent
 
-- The desktop is not a node of the homelab cluster. Its one role there is the
-  NFS export `/srv/moneymachine/mirror`, where the cluster's live recorders and
-  ledgers are copied (the Homelab repo's `docs/moneymachine.md`): read-write,
-  to the three homelab nodes only, every client squashed to `kevin`. It is the
-  recordings' only copy.
+- The desktop is not a cluster node. It exports `/srv/moneymachine/mirror`
+  read-write to the three homelab nodes only, every client squashed to
+  `kevin`. This is the recordings' only backup. Verify it locally so checking
+  its integrity never requires sending the recordings back across the network.
 - The nodes reach it over the wired LAN (`enp4s0`, a DHCP reservation for
   `192.168.8.131`) when at the apartment, or directly by node Tailscale IP
   (`100.126.146.120` on `tailscale0`) when away. Never use the Brume's subnet

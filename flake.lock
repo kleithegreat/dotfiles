@@ -543,11 +543,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797478241,
-        "narHash": "sha256-rIU6P6ccNyVS6lJhhschEuvp3EsWJQX0r0UR3DivU5U=",
+        "lastModified": 1797899626,
+        "narHash": "sha256-tH9hxWW5OoO5w1kHQUPSlDjBXy7xRC9xcDQY81TYt3w=",
         "ref": "refs/heads/main",
-        "rev": "43dbcf997915f32e06262aada0f0558f55391cff",
-        "revCount": 2082,
+        "rev": "d53816dd7d4323b8c1790900bf359f34cbaa6fb0",
+        "revCount": 2083,
         "type": "git",
         "url": "file:///home/kevin/repos/moneymachine"
       },
