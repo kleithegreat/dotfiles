@@ -34,8 +34,9 @@
   libarchive/cmake/llvm and systemd/nix, and optimized texlive turned seven
   substitutions into ~1600 source builds from an unreliable mirror for code
   that is I/O-bound anyway.
-- Deliberate, whatever audits say: `mitigations=off`, `max-jobs = 2`, and the
-  checked-in `initialPassword` (bootstrap login; SSH password auth is off).
+- Deliberate, whatever audits say: `mitigations=off`, the laptop's
+  `max-jobs = 2`, and the checked-in `initialPassword` (bootstrap login; SSH
+  password auth is off).
 
 ## Quirks
 

@@ -158,6 +158,8 @@ in
 
   services.openssh.enable = false;
 
+  nix.settings.max-jobs = 2;
+
   powerManagement.powertop.enable = true;
 
   # Touchpad PM pin (docs/laptop-hardware.md), colon-free GPU names (docs/nvidia.md), readable Fn-lock (docs/desktopctl.md).

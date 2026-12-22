@@ -164,7 +164,6 @@ in
     trusted-users = [ "root" "@wheel" ];
     system-features = lib.mkIf pkgs.optimize.enabled (lib.mkAfter [ pkgs.optimize.hostFeature ]);
     auto-optimise-store = true;
-    max-jobs = 2;
     # autolith's binary cache; it re-serves its crane build inputs under nix-community's signature.
     substituters = [ "https://symbolics.cachix.org" ];
     trusted-public-keys = [
