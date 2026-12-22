@@ -8,8 +8,10 @@
   to the three homelab nodes only, every client squashed to `kevin`. It is the
   recordings' only copy.
 - The nodes reach it over the wired LAN (`enp4s0`, a DHCP reservation for
-  `192.168.8.131`), never over Wi-Fi or Tailscale: the export admits the nodes'
-  own addresses, so their traffic must arrive without NAT.
+  `192.168.8.131`) when at the apartment, or directly by node Tailscale IP
+  (`100.126.146.120` on `tailscale0`) when away. Never use the Brume's subnet
+  route for NFS: the export admits the nodes' own addresses, so their traffic
+  must arrive without NAT.
 - From the desktop, prefer the wired LAN for homelab addresses and use the
   Brume's Tailscale subnet route when away.
 

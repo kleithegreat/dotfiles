@@ -10,6 +10,13 @@ let
   ];
   homelabIps = map (n: n.hostName) homelabNodes;
   homelabIpSet = concatStringsSep ", " homelabIps;
+  homelabTailscaleIps = [
+    "100.85.166.28" # prodesk5
+    "100.64.218.45" # gmktec
+    "100.91.172.124" # prodesk7
+  ];
+  homelabTailscaleIpSet = concatStringsSep ", " homelabTailscaleIps;
+  mirrorIps = homelabIps ++ homelabTailscaleIps;
   inherit (config.networking.networkmanager.ensureProfiles.profiles.homelab.connection) interface-name;
 in
 {
@@ -181,7 +188,7 @@ in
   services.nfs.server = {
     enable = true;
     exports = let
-      opts = concatMapStringsSep " " (n: "${n}(rw,all_squash,anonuid=${toString config.users.users.kevin.uid},anongid=100,no_subtree_check)") homelabIps;
+      opts = concatMapStringsSep " " (n: "${n}(rw,all_squash,anonuid=${toString config.users.users.kevin.uid},anongid=100,no_subtree_check)") mirrorIps;
     in ''
       /srv/moneymachine/mirror ${opts}
     '';
@@ -189,6 +196,7 @@ in
   systemd.tmpfiles.rules = [ "d /srv/moneymachine/mirror 0755 kevin users -" ];
   networking.firewall.extraInputRules = ''
     iifname "${interface-name}" ip saddr { ${homelabIpSet} } tcp dport 2049 accept
+    iifname "tailscale0" ip saddr { ${homelabTailscaleIpSet} } tcp dport 2049 accept
   '';
   # OpenSSH replaces Tailscale SSH here so AcceptEnv works; additive with ~/.ssh/authorized_keys.
   users.users.kevin.linger = true;
