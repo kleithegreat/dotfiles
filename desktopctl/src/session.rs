@@ -3,6 +3,7 @@
 //! next one. See `docs/session-restore.md`.
 
 use crate::{hypr, ipc, paths, theme};
+use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -81,6 +82,7 @@ const PARKING: &str = "special:restoring";
 enum TerminalSession {
     Claude(String),
     Agy(String),
+    Opencode(String),
 }
 
 impl TerminalSession {
@@ -88,6 +90,7 @@ impl TerminalSession {
         match self {
             Self::Claude(id) => ("claude --resume", id),
             Self::Agy(id) => ("agy --conversation", id),
+            Self::Opencode(id) => ("opencode --session", id),
         }
     }
 }
@@ -179,12 +182,7 @@ pub(crate) fn load_state() -> Result<State> {
 }
 
 pub(crate) fn record() -> Result<Recording> {
-    let home = paths::home_dir().ok();
-    let claude_sessions = home.as_ref().map(|h| h.join(".claude/sessions"));
-    let agy_presence = home
-        .as_ref()
-        .and_then(|h| fs::canonicalize(h.join(".gemini/antigravity-cli/presence")).ok());
-
+    let stores = AgentStores::locate()?;
     let mut windows: Vec<Window> = hypr::query_windows()?
         .into_iter()
         .filter_map(|window| {
@@ -198,13 +196,8 @@ pub(crate) fn record() -> Result<Recording> {
                         title: None,
                         cwd: shell
                             .and_then(|shell| fs::read_link(format!("/proc/{shell}/cwd")).ok()),
-                        session: shell.and_then(|shell| {
-                            terminal_session(
-                                shell,
-                                claude_sessions.as_deref(),
-                                agy_presence.as_deref(),
-                            )
-                        }),
+                        session: shell
+                            .and_then(|shell| terminal_session(shell, &window.title, &stores)),
                     }
                 }
                 Relaunch::Whole => Window {
@@ -232,44 +225,90 @@ pub(crate) fn persist_recording(recording: &Recording) -> Result<()> {
     crate::fs_util::write_json(&path("recording.json")?, recording)
 }
 
+/// Where each agent CLI keeps the state that names its live sessions.
+struct AgentStores {
+    claude_sessions: PathBuf,
+    agy_presence: Option<PathBuf>,
+    opencode_db: PathBuf,
+}
+
+impl AgentStores {
+    fn locate() -> io::Result<Self> {
+        let home = paths::home_dir()?;
+        Ok(Self {
+            claude_sessions: home.join(".claude/sessions"),
+            agy_presence: fs::canonicalize(home.join(".gemini/antigravity-cli/presence")).ok(),
+            opencode_db: paths::xdg_data_home()?.join("opencode/opencode.db"),
+        })
+    }
+}
+
 /// The agent session running under the shell. Both Claude Code and Antigravity
 /// CLI keep per-process state for the live conversation (`--continue` would pick
 /// the latest session in the directory, not this one); Antigravity holds an
 /// open fd on `presence/<id>.lock` strictly for the top-level interactive
 /// conversation, unlike `conversations/*.db` which subagents also open.
-fn terminal_session(
-    shell: i64,
-    claude_sessions: Option<&Path>,
-    agy_presence: Option<&Path>,
-) -> Option<TerminalSession> {
+/// opencode only names its session in the window title.
+fn terminal_session(shell: i64, title: &str, stores: &AgentStores) -> Option<TerminalSession> {
     let mut visited = HashSet::new();
     let mut queue = VecDeque::from(crate::proc_util::children(shell));
     while let Some(pid) = queue.pop_front() {
         if !visited.insert(pid) {
             continue;
         }
-        if let Some(sessions_dir) = claude_sessions
-            && let Some(id) = claude_session(sessions_dir, pid)
-        {
+        if let Some(id) = claude_session(&stores.claude_sessions, pid) {
             return Some(TerminalSession::Claude(id));
         }
-        if let Some(presence_dir) = agy_presence
-            && is_agy_process(pid)
-            && let Some(id) = agy_session(&PathBuf::from(format!("/proc/{pid}/fd")), presence_dir)
+        let name = process_name(pid);
+        if is_agy(&name)
+            && let Some(presence) = &stores.agy_presence
+            && let Some(id) = agy_session(&PathBuf::from(format!("/proc/{pid}/fd")), presence)
         {
             return Some(TerminalSession::Agy(id));
+        }
+        // Final even when unnamed: agents its server runs as tools are not this terminal's session.
+        if is_opencode(&name) {
+            let directory = fs::read_link(format!("/proc/{pid}/cwd")).unwrap_or_default();
+            return opencode_session(&stores.opencode_db, title, &directory)
+                .map(TerminalSession::Opencode);
         }
         queue.extend(crate::proc_util::children(pid));
     }
     None
 }
 
-fn is_agy_process(pid: i64) -> bool {
-    let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) else {
-        return false;
-    };
-    let comm = comm.trim();
-    comm == "agy" || comm == ".agy-wrapped" || comm.starts_with("antigravity")
+fn process_name(pid: i64) -> String {
+    fs::read_to_string(format!("/proc/{pid}/comm"))
+        .map(|comm| comm.trim().to_owned())
+        .unwrap_or_default()
+}
+
+fn is_agy(name: &str) -> bool {
+    name == "agy" || name == ".agy-wrapped" || name.starts_with("antigravity")
+}
+
+/// The kernel cuts process names to 15 bytes.
+fn is_opencode(name: &str) -> bool {
+    name == "opencode" || name == ".opencode-wrapp"
+}
+
+/// The session a window titled `OC | <title>` shows. opencode cuts long titles
+/// and marks the cut with an ellipsis; a subagent's view resumes its parent.
+/// Of sessions sharing a title, the one from this directory used last wins.
+fn opencode_session(db: &Path, window_title: &str, directory: &Path) -> Option<String> {
+    let title = window_title.strip_prefix("OC | ")?;
+    let connection = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    connection
+        .query_row(
+            "SELECT coalesce(parent_id, id) FROM session_v2
+             WHERE time_archived IS NULL
+               AND (title = ?1 OR substr(title, 1, length(?2)) = ?2)
+             ORDER BY directory = ?3 DESC, time_updated DESC
+             LIMIT 1",
+            params![title, title.strip_suffix('…'), directory.to_string_lossy()],
+            |row| row.get(0),
+        )
+        .ok()
 }
 
 fn claude_session(sessions_dir: &Path, pid: i64) -> Option<String> {
@@ -710,6 +749,52 @@ mod tests {
             exec_on_workspace(&APPS[0], &agy),
             r#"hl.exec_cmd("alacritty --command sh -c 'agy --conversation '\\''6edf19c6-494d-436c-bd89-eeafa75608c3'\\''; exec \"$SHELL\"'", { workspace = "3 silent" })"#
         );
+
+        let opencode = Window {
+            workspace: "4".to_owned(),
+            class: "Alacritty".to_owned(),
+            title: None,
+            cwd: None,
+            session: Some(TerminalSession::Opencode("ses_d846d1c3".to_owned())),
+        };
+        assert_eq!(
+            exec_on_workspace(&APPS[0], &opencode),
+            r#"hl.exec_cmd("alacritty --command sh -c 'opencode --session '\\''ses_d846d1c3'\\''; exec \"$SHELL\"'", { workspace = "4 silent" })"#
+        );
+    }
+
+    #[test]
+    fn opencode_session_matches_the_window_title() {
+        use crate::test_support::TempDir;
+
+        let dir = TempDir::new("desktopctl-opencode-session").expect("temp dir");
+        let db = dir.path().join("opencode.db");
+        let find = |title: &str| opencode_session(&db, title, Path::new("/work"));
+        assert_eq!(find("OC | Fix the build"), None);
+
+        Connection::open(&db)
+            .expect("create db")
+            .execute_batch(
+                "CREATE TABLE session_v2 (id, parent_id, directory, title, time_updated, time_archived);
+                 INSERT INTO session_v2 VALUES
+                    ('build-old', NULL, '/work', 'Fix the build', 1, NULL),
+                    ('build', NULL, '/work', 'Fix the build', 2, NULL),
+                    ('build-elsewhere', NULL, '/other', 'Fix the build', 3, NULL),
+                    ('build-archived', NULL, '/work', 'Fix the build', 4, 4),
+                    ('long', NULL, '/other', 'Planning concurrent work with Claude and others', 5, NULL),
+                    ('child', 'build', '/work', 'Audit the linker', 6, NULL),
+                    ('untitled', NULL, '/work', NULL, 7, NULL);",
+            )
+            .expect("fill db");
+
+        assert_eq!(find("OC | Fix the build").as_deref(), Some("build"));
+        assert_eq!(
+            find("OC | Planning concurrent work with Claude …").as_deref(),
+            Some("long")
+        );
+        assert_eq!(find("OC | Audit the linker").as_deref(), Some("build"));
+        assert_eq!(find("OC | Fix"), None);
+        assert_eq!(find("OpenCode"), None);
     }
 
     #[test]

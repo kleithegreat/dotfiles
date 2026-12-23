@@ -6,8 +6,8 @@
   `desktopctl/src/session.rs`) and putting their windows back on their
   workspaces, with what is inside a window where it can be brought back. Each
   app relaunches either per window (a terminal, in its shell's cwd, resuming
-  the Claude Code or Antigravity CLI session it was running) or as a whole (browser, editor,
-  whose reopened windows are sorted by title). A new app is a row of one of
+  the Claude Code, Antigravity CLI or opencode session it was running) or as a
+  whole (browser, editor, whose reopened windows are sorted by title). A new app is a row of one of
   those two kinds, never a third mechanism.
 - Only the workspace is restored: every listed app lives tiled.
 - The daemon alone writes `$XDG_DATA_HOME/desktopctl/session/`. The running
@@ -29,6 +29,15 @@ the last look from before it; the `shutdown` delay lock (`desktopctl` in
 `systemd-inhibit --list`) is what guarantees the halt lands before anything is
 killed. Without the lock, or with the watch task failed, closed windows come
 back after a reboot.
+
+### opencode's live session is only in its window title
+Its TUI is a client of a shared background server, so no file, fd or argument
+ties the process to a session. `tui/tabs.json` looks like the answer but is
+keyed by directory and never says which tab is showing. The recorder looks the
+`OC | <title>` window title up in `opencode.db`; a terminal that comes back as
+a bare shell means opencode changed that title or the `session_v2` table. The
+server runs as the first TUI's child, so an agent it started as a tool sits
+under that terminal too and must not be taken for its session.
 
 ### A whole-app restore parks its windows before it can place them
 A named window rule sends the app's new windows to `special:restoring` until
