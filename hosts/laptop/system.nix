@@ -142,13 +142,6 @@ in
   services.xserver.videoDrivers = [ "modesetting" "nvidia" ];
   hardware.display.edid.packages = [ pkgs.laptop-panel-edid ];
   hardware.display.outputs.eDP-1.edid = "panel.bin";
-  # Interim: drops nixpkgs' eager nvidia_uvm, which udev now loads; see docs/nvidia.md.
-  environment.etc."modules-load.d/nixos.conf".source = lib.mkForce (
-    config.boot.kernelModules
-    |> lib.lists.remove "nvidia_uvm"
-    |> lib.strings.concatLines
-    |> pkgs.writeText "nixos.conf"
-  );
   environment.sessionVariables.__EGL_VENDOR_LIBRARY_FILENAMES =
     "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
   # GTK's Vulkan renderer wakes the dGPU on every launch; see docs/nvidia.md.

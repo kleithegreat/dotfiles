@@ -30,6 +30,11 @@ in
     options nvidia NVreg_TemporaryFilePath=/var/tmp
   '';
 
+  # The i5-11400's blob alone; the full bundle is 15 MiB of every boot's initrd.
+  hardware.cpu.intel.microcodePackage = pkgs.microcode-intel.overrideAttrs {
+    preInstall = "find intel-ucode -type f ! -name 06-a7-01 -delete";
+  };
+
   fileSystems."/".device = "/dev/disk/by-uuid/431cdfea-3583-453d-b2dd-9a46d01c4a33";
   fileSystems."/boot/efi".device = "/dev/disk/by-uuid/ECCF-6FDB";
 
@@ -49,16 +54,24 @@ in
     powerManagement.enable = true;
     # Held until the resume validation in TODO.md passes.
     powerManagement.kernelSuspendNotifier = false;
-    # gpu_unlock must run before nvidia binds the card; see docs/nvidia.md.
+    # The module's own softdep must carry gpu_unlock and nvidia-uvm; see docs/nvidia.md.
     package = config.boot.kernelPackages.nvidiaPackages.stable.overrideAttrs (old: {
       passthru = old.passthru // {
         open = old.passthru.open.overrideAttrs (open: {
-          patches = open.patches ++ [ ../../patches/nvidia/open-softdep-pre-gpu-unlock.patch ];
+          patches = open.patches ++ [ ../../patches/nvidia/open-softdep-pre-gpu-unlock-post-nvidia-uvm.patch ];
         });
       };
     });
   };
   services.xserver.videoDrivers = [ "nvidia" ];
+  # Without this the greeter starts on simpledrm, which the driver then removes; see docs/nvidia.md.
+  services.udev.extraRules = /* udev */ ''
+    SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNEL=="card[0-9]*", SUBSYSTEMS=="pci", DRIVERS=="nvidia", SYMLINK+="dri/nvidia-gpu", TAG+="systemd"
+  '';
+  systemd.services.display-manager = {
+    wants = [ "dev-dri-nvidia\\x2dgpu.device" ];
+    after = [ "dev-dri-nvidia\\x2dgpu.device" ];
+  };
 
   # ── Tensor unlock ─────────────────────────────────────────────
   boot.extraModulePackages = [ config.boot.kernelPackages.gpu-unlock ];

@@ -40,17 +40,24 @@ The open `nvidia.ko` declares its own `MODULE_SOFTDEP("pre: ...")` for LKCA cryp
 depmod writes it to `modules.softdep`, and libkmod honours only the first
 softdep line per module, so no modprobe.d line can add to it (nixpkgs#334180;
 kmod's own test for this is expected-fail). nixpkgs works around it by
-eager-loading `nvidia_uvm`, which held `sysinit.target` ~1.9s on the laptop
-while the GSP booted. The laptop instead patches the post dep into the module
-and filters the eager entry out of `modules-load.d/nixos.conf`; delete both
-once nixpkgs fixes this upstream. `modprobe --show-depends nvidia` must list
+eager-loading `nvidia_uvm`, which held `sysinit.target` while the GSP booted
+(~1.9s on the laptop, ~3.2s on the desktop). Both hosts instead patch the post
+dep into the module and filter the eager entry out of
+`modules-load.d/nixos.conf`; delete both once nixpkgs fixes this upstream. `modprobe --show-depends nvidia` must list
 `nvidia-uvm.ko`; CUDA failing with no `/dev/nvidia-uvm` means the patch was lost.
 
-The desktop patches `pre: gpu_unlock` into the same declaration, for the same
+The desktop also patches `pre: gpu_unlock` into the same declaration, for the same
 reason: gpu_unlock must finish before nvidia binds the card, and listing it in
 `boot.kernelModules` races udev's coldplug. Lost ordering fails quietly: the
 card runs at half rate and the kernel log says `gpu_unlock: unlock failed (-16)`.
 `modprobe --show-depends nvidia` must list `gpu_unlock.ko` before `nvidia.ko`.
+
+### The desktop's greeter must wait for the NVIDIA card
+simpledrm holds `card0` from the first second until the driver loads, so a
+greeter started early runs on a device that then disappears. The eager
+`nvidia_uvm` used to hide this by holding all of boot. `display-manager` now
+orders after `dev-dri-nvidia\x2dgpu.device`, which only the driver's own card
+creates; if the driver never loads, the greeter appears after a 90s timeout.
 
 ### The Mesa-only EGL policy does not cover Vulkan
 The Vulkan loader still opens NVIDIA's ICD, so GTK4 woke the suspended dGPU

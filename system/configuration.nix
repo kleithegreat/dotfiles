@@ -86,6 +86,14 @@ in
     "tcp_bbr"
     "sch_fq"
   ];
+  # Interim: drops nixpkgs' eager nvidia_uvm, which udev now loads; see docs/nvidia.md.
+  environment.etc."modules-load.d/nixos.conf".source = lib.mkForce (
+    config.boot.kernelModules
+    |> lib.lists.remove "nvidia_uvm"
+    |> lib.strings.concatLines
+    |> pkgs.writeText "nixos.conf"
+  );
+  boot.loader.timeout = 2;
   boot.loader.grub = {
     enable = true;
     efiSupport = true;

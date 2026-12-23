@@ -11,6 +11,10 @@ Open issues and pending validations. Delete entries when resolved.
       kernel notifier). Until a real cycle passes, keep
       `kernelSuspendNotifier = false`, the `/var/tmp` VRAM path, and the
       sleep-freeze workaround.
+- [ ] Desktop boot (`docs/nvidia.md`), after a switch and reboot: the greeter
+      comes up on the first try, `/dev/nvidia-uvm` exists, the kernel log says
+      `gpu_unlock: unlocked`, and `systemd-analyze critical-chain
+      display-manager.service` no longer waits on `systemd-modules-load`.
 - [ ] Displays subsystem, multi-monitor half (needs an external display
       attached): plug and unplug one and confirm the wallpaper lands on it,
       the bar and every surface move to it, and workspaces 1-9 follow — then
