@@ -112,6 +112,8 @@
         # The AirDrop context-menu entry ([[airdrop]]).
         "--load-extension=${../desktopctl/browser}"
         "--disk-cache-size=536870912"
+        # Caps VRAM for page tiles; 512 measured the same as no cap.
+        "--force-gpu-mem-available-mb=256"
         # Hardware VA-API video decode (HEVC .mov on Intel iHD and NVIDIA via nvidia-vaapi-driver).
         "--enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiOnNvidiaGPUs,VaapiIgnoreDriverChecks"
       ];
