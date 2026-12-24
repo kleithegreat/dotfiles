@@ -19,16 +19,6 @@ final: prev: {
     craneLib = inputs.crane.mkLib final;
   };
   helium = final.callPackage ../pkgs/helium { };
-  # A field code cannot survive the dispatch string; see docs/hyprland.md.
-  hypr-exec = final.writeShellScriptBin "hypr-exec" /* bash */ ''
-    set -o errexit
-    set -o nounset
-    set -o pipefail
-
-    cmd=$(printf '%q ' "$@")
-    hyprctl dispatch "hl.dsp.exec_cmd([==[$cmd]==])"
-  '';
-  kernel-oom-notifier = final.callPackage ../pkgs/kernel-oom-notifier { };
   kernelPackagesExtensions = prev.kernelPackagesExtensions ++ [
     (kfinal: kprev: { gpu-unlock = kfinal.callPackage ../pkgs/gpu-unlock { }; })
   ];
@@ -47,6 +37,7 @@ final: prev: {
       ];
     });
   });
+  nerd-font-patched = final.callPackage ../pkgs/nerd-font-patched { };
   neuwaita = final.callPackage ../pkgs/neuwaita { };
   pi-subagents = final.callPackage ../pkgs/pi-subagents { };
   srbminer = final.callPackage ../pkgs/srbminer { };

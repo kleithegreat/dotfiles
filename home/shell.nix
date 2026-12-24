@@ -169,59 +169,16 @@ in
           ssh -O cancel -L "''${local_port}:127.0.0.1:''${remote_port}" "$host"
       }
 
-      # Mutes Hyprland's config watcher during activation (docs/nix.md); $watcher is non-empty only then.
       nrs() {
           local action=switch
           case "$1" in
               switch|boot|test|build|dry-build|dry-activate) action=$1; shift ;;
           esac
-
-          local config="''${XDG_CONFIG_HOME:-$HOME/.config}" watcher shell_before hypr_before desktopctl_before
-          shell_before=$(find -L "$config/quickshell" -type f -print0 2>/dev/null | sort --zero-terminated | xargs --null --no-run-if-empty sha256sum | sha256sum)
-          hypr_before=$(cat "$config"/hypr/*.lua 2>/dev/null | sha256sum)
-          desktopctl_before=$(readlink --canonicalize "$(command -v desktopctl)" 2>/dev/null)
-          if [[ $action == switch || $action == test ]]; then
-              # Reported as `bool:`, not `int:`; the wrong prefix leaves it empty.
-              watcher=$(hyprctl getoption misc:disable_autoreload 2>/dev/null | awk '/^bool:/ { print $2 }')
-          fi
-
-          if [[ -n $watcher ]]; then
-              hyprctl eval 'hl.config({ misc = { disable_autoreload = true } })' >/dev/null
-              trap "hyprctl eval 'hl.config({ misc = { disable_autoreload = $watcher } })' >/dev/null 2>&1" EXIT INT TERM
-          fi
-
           if [[ $action == switch || $action == boot ]]; then
               # desktopctl's dev-only cargo cache, which Cargo never prunes.
               rm --recursive --force ~/repos/dotfiles/desktopctl/target
           fi
-
-          sudo nixos-rebuild "$action" ${rebuildFlags} "$@"
-          local rc=$?
-
-          if [[ -n $watcher ]]; then
-              trap - EXIT INT TERM
-              hyprctl eval "hl.config({ misc = { disable_autoreload = $watcher } })" >/dev/null
-              if (( rc == 0 )); then
-                  hyprctl dispatch 'hl.dsp.exec_cmd("vicinae server --replace")' >/dev/null
-                  # Autoreload was off while the files changed, so it never saw them.
-                  if [[ $(cat "$config"/hypr/*.lua 2>/dev/null | sha256sum) != "$hypr_before" ]]; then
-                      hyprctl reload >/dev/null
-                  fi
-                  if [[ $(find -L "$config/quickshell" -type f -print0 2>/dev/null | sort --zero-terminated | xargs --null --no-run-if-empty sha256sum | sha256sum) != "$shell_before" ]]; then
-                      hyprctl dispatch 'hl.dsp.exec_cmd("pkill quickshell || true; sleep 0.3; desktopctl launch-quickshell")' >/dev/null
-                  fi
-              fi
-          fi
-
-          if (( rc == 0 )) && [[ $action == switch || $action == test ]]; then
-              if [[ $(readlink --canonicalize "$(command -v desktopctl)" 2>/dev/null) != "$desktopctl_before" ]]; then
-                  for _svc in desktopctl.service desktopctl-bridge-wayland.service; do
-                      systemctl --user is-active --quiet "$_svc" && systemctl --user restart "$_svc"
-                  done
-              fi
-          fi
-
-          return $rc
+          desktopctl activate sudo nixos-rebuild "$action" ${rebuildFlags} "$@"
       }
 
       export MANPAGER="sh -c 'col --no-backspaces --spaces | bat --language=man --plain'"

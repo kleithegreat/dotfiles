@@ -22,17 +22,15 @@ pub const TARGET: Target = Target::hooks(
 )
 .persist(persist);
 
-const STAGED_BACKGROUND_PATH: &str = "/tmp/desktopctl-sddm/background";
-const STAGED_CONFIG_PATH: &str = "/tmp/desktopctl-sddm/theme.conf";
-const INSTALLED_BACKGROUND_PATH: &str = "/var/lib/desktopctl/sddm/background";
-const INSTALLED_CONFIG_PATH: &str = "/var/lib/desktopctl/sddm/theme.conf";
+const BACKGROUND_PATH: &str = "/var/lib/desktopctl/sddm/background";
+const CONFIG_PATH: &str = "/var/lib/desktopctl/sddm/theme.conf";
 
 pub fn render_theme_conf(colors: &ColorScheme, state: &ThemeState, wallpaper: &str) -> String {
     let on_accent = color::readable_on_ends(&colors.accent, &colors.bg, &colors.fg);
     let font_size = state.font_size.max(1);
     format!(
         "[General]\n\
-         background={INSTALLED_BACKGROUND_PATH}\n\
+         background={BACKGROUND_PATH}\n\
          wallpaper={wallpaper}\n\
          bg={bg}\n\
          bg1={bg1}\n\
@@ -62,7 +60,7 @@ pub fn render_theme_conf(colors: &ColorScheme, state: &ThemeState, wallpaper: &s
 }
 
 /// Names the wallpaper in `theme.conf`, so an installed config equal to the
-/// rendered one means SDDM already has both and nothing is staged.
+/// rendered one means SDDM already has both and nothing is copied.
 fn wallpaper_identity(source: &Path) -> io::Result<String> {
     let meta = source.metadata()?;
     let modified = meta
@@ -77,18 +75,18 @@ pub fn persist(colors: &ColorScheme, state: &ThemeState) -> crate::Result<()> {
     let source = selected_wallpaper_path(colors, state)?;
     let identity = wallpaper_identity(&source);
     let conf = render_theme_conf(colors, state, identity.as_deref().unwrap_or_default());
-    if fs::read(INSTALLED_CONFIG_PATH).is_ok_and(|installed| installed == conf.as_bytes()) {
+    if fs::read(CONFIG_PATH).is_ok_and(|installed| installed == conf.as_bytes()) {
         return Ok(());
     }
 
     match identity {
         Ok(_) => {
-            let staged: crate::Result<()> = fs::read(&source)
+            let copied: crate::Result<()> = fs::read(&source)
                 .map_err(Into::into)
-                .and_then(|bytes| atomic_write(Path::new(STAGED_BACKGROUND_PATH), &bytes));
-            if let Err(error) = staged {
+                .and_then(|bytes| atomic_write(Path::new(BACKGROUND_PATH), &bytes));
+            if let Err(error) = copied {
                 warn(&format!(
-                    "could not stage SDDM background from {}: {error}",
+                    "could not write SDDM background from {}: {error}",
                     source.display()
                 ));
                 return Ok(());
@@ -97,9 +95,9 @@ pub fn persist(colors: &ColorScheme, state: &ThemeState) -> crate::Result<()> {
         Err(error) => warn(&format!("wallpaper {}: {error}", source.display())),
     }
 
-    // Written last so the path unit copies the updated wallpaper and config together.
-    if let Err(error) = atomic_write(Path::new(STAGED_CONFIG_PATH), conf.as_bytes()) {
-        warn(&format!("could not stage SDDM config: {error}"));
+    // Written last: an installed config vouches for the wallpaper beside it.
+    if let Err(error) = atomic_write(Path::new(CONFIG_PATH), conf.as_bytes()) {
+        warn(&format!("could not write SDDM config: {error}"));
     }
 
     Ok(())
@@ -120,7 +118,7 @@ mod tests {
         let state = dummy_state();
         let rendered = render_theme_conf(&colors, &state, "");
         assert!(rendered.starts_with("[General]\n"));
-        assert!(rendered.contains(&format!("background={INSTALLED_BACKGROUND_PATH}\n")));
+        assert!(rendered.contains(&format!("background={BACKGROUND_PATH}\n")));
         assert!(rendered.contains(&format!("bg={}\n", colors.bg)));
         assert!(rendered.contains(&format!("accent={}\n", colors.accent)));
         assert!(rendered.contains(&format!("systemFont={}\n", state.system_font)));

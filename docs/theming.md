@@ -197,15 +197,12 @@ pinned to "Device" (0) and polarity reaches the browser live via the portal's
 `color-scheme`, i.e. the gtk target's dconf write. Fonts still need a restart;
 only active profiles are patched.
 
-### The SDDM handoff is a hardened two-stage bridge
-SDDM can't read the 0700 home, so `sddm.rs` stages both the wallpaper and
-generated `theme.conf` (symlinked as `theme.conf.user`) into a tmpfiles-created
-`0700 kevin` dir under `/tmp/desktopctl-sddm` and a root unit moves them to
-`/var/lib/desktopctl/sddm`. Keep the tmpfiles rule in sync with the staging
-path and never relax its mode. Every stage starts that unit, and a few applies
-in quick succession hit its start limit: the path unit then sits failed and
-SDDM silently stops updating until `systemctl reset-failed`. Staging is
-skipped when the installed `theme.conf`, which names the wallpaper, matches.
+### SDDM reads a copy, because it cannot read the 0700 home
+`sddm.rs` writes the wallpaper and `theme.conf` (the theme's `theme.conf.user`)
+to `/var/lib/desktopctl/sddm`, which tmpfiles gives to kevin. The user's group
+is `users`: a tmpfiles rule naming a group `kevin` is skipped at boot with only
+a journal line. The copy is skipped when the installed `theme.conf`, which names
+the wallpaper, matches.
 
 ### SDDM themes must be in `environment.systemPackages`, not `sddm.extraPackages`
 `services.displayManager.sddm.extraPackages` extends only the greeter's Qt/QML

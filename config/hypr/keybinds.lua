@@ -84,7 +84,7 @@ bind(mainMod .. " + T", hl.dsp.global("quickshell:settings"), { description = "T
 
 -- Restart Quickshell
 bind(mainMod .. " + SHIFT + Q",
-    hl.dsp.exec_cmd("pkill quickshell || true; sleep 0.3; desktopctl launch-quickshell"),
+    hl.dsp.exec_cmd("desktopctl launch-quickshell"),
     { description = "Restart Quickshell" })
 
 -- Window switcher (snappy-switcher)

@@ -68,7 +68,7 @@ QtObject {
 
     Component.onCompleted: {
         refresh();
-        count.running = true;
+        reader.running = true;
     }
 
     readonly property Process _list: Process {
@@ -85,11 +85,23 @@ QtObject {
         }
     }
 
+    readonly property Process _reader: Process {
+        id: reader
+        command: ["busctl", "--system", "--json=short", "call", "net.reactivated.Fprint", "/net/reactivated/Fprint/Manager", "net.reactivated.Fprint.Manager", "GetDefaultDevice"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (this.text === "")
+                    return;
+                count.command = ["busctl", "--system", "--json=short", "get-property", "net.reactivated.Fprint", JSON.parse(this.text).data[0], "net.reactivated.Fprint.Device", "num-enroll-stages"];
+                count.running = true;
+            }
+        }
+    }
+
     readonly property Process _count: Process {
         id: count
-        command: ["sh", "-c", "busctl --system get-property net.reactivated.Fprint \"$(busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager net.reactivated.Fprint.Manager GetDefaultDevice | cut --delimiter='\"' --fields=2)\" net.reactivated.Fprint.Device num-enroll-stages"]
         stdout: StdioCollector {
-            onStreamFinished: root.stages = Math.max(0, parseInt(this.text.replace(/^i\s+/, "")) || 0)
+            onStreamFinished: root.stages = this.text === "" ? 0 : Math.max(0, JSON.parse(this.text).data)
         }
     }
 

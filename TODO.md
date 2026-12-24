@@ -39,6 +39,9 @@ Open issues and pending validations. Delete entries when resolved.
       Control Center and Settings and follow the stem, the three batteries
       match iOS, and taking a pod out pauses playback while putting it back
       resumes it.
+- [ ] Joining a WPA-Enterprise network from Settings (`network.rs`): a wrong
+      password says so and leaves no saved profile behind, a right one connects.
+      Then switch DNS to 1.1.1.1 and back to automatic on that connection.
 - [ ] AirDrop (`docs/airdrop.md`): with Wi-Fi connected, confirm `owly doctor`
       says `concurrent` on the XPS (the desktop does), then on both transfer a
       file each way with an iPhone and check Wi-Fi stays up through Everyone's

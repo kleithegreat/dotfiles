@@ -65,7 +65,7 @@ Item {
     readonly property string monoFont: str(cfg("monoFont"), "JetBrainsMono Nerd Font")
     readonly property int baseFontSize: Math.max(10, Math.round(num(cfg("fontSize"), 12)))
 
-    readonly property string bgRaw: str(cfg("background"), "/var/lib/desktopctl/sddm/background")
+    readonly property string bgRaw: str(cfg("background"), "")
     readonly property url bgUrl: bgRaw.startsWith("/") ? ("file://" + bgRaw) : bgRaw
 
     property int userIndex: typeof userModel !== "undefined" && userModel.lastIndex >= 0 ? userModel.lastIndex : 0

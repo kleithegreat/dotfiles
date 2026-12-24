@@ -1,13 +1,11 @@
-{ lib, runCommandLocal }:
+{ lib, runCommandLocal, wallpapers }:
 
 let
   themeDir = "/var/lib/desktopctl/sddm";
-  backgroundPath = "${themeDir}/background";
-  configPath = "${themeDir}/theme.conf";
 in
 runCommandLocal "sddm-theme" {
   passthru = {
-    inherit themeDir backgroundPath configPath;
+    inherit themeDir;
   };
   meta = {
     description = "Minimal Qt6 SDDM theme synced with desktopctl";
@@ -18,5 +16,7 @@ runCommandLocal "sddm-theme" {
   install -D --mode=0644 ${./metadata.desktop} "$dir/metadata.desktop"
   install -D --mode=0644 ${./Main.qml} "$dir/Main.qml"
   install -D --mode=0644 ${./theme.conf} "$dir/theme.conf"
-  ln --symbolic ${configPath} "$dir/theme.conf.user"
+  # What a machine shows until desktopctl first writes `theme.conf.user`.
+  substituteInPlace "$dir/theme.conf" --subst-var-by background ${wallpapers}/lmao.png
+  ln --symbolic ${themeDir}/theme.conf "$dir/theme.conf.user"
 ''

@@ -9,8 +9,9 @@
 - Exceptions: `theme sync` runs in-process because Home Manager activation has
   no session; `theme env` runs in-process because SSH logins may lack a
   graphical session and writes only per-scheme cache/slug files, never host
-  state; `toggle-float`, `lid-switch`, `reclaim-workspaces` and `heater`
-  persist nothing and must work with the session locked or the daemon dead.
+  state; `toggle-float`, `lid-switch`, `reclaim-workspaces`, `hypr exec`,
+  `activate` and `heater` persist nothing and must work with the session locked
+  or the daemon dead; `network` changes only NetworkManager's state.
   Status reads prefer the daemon but fall back to direct reads.
 - Subscribers get a snapshot per topic, then change events after each commit.
   A snapshot may span events (brightness sends DDC devices after enumeration,

@@ -1,57 +1,10 @@
 { config, lib, pkgs, ... }:
 
-let
-  sddmThemeDir = pkgs.sddm-theme.themeDir;
-  sddmThemeBackgroundPath = pkgs.sddm-theme.backgroundPath;
-  sddmThemeConfigPath = pkgs.sddm-theme.configPath;
-  sddmThemeStagingDir = "/tmp/desktopctl-sddm";
-  sddmThemeStagingBackground = "${sddmThemeStagingDir}/background";
-  sddmThemeStagingConfig = "${sddmThemeStagingDir}/theme.conf";
-in
 {
+  # desktopctl writes the greeter's theme here, since SDDM cannot read the 0700 home ([[theming]]).
   systemd.tmpfiles.rules = [
-    "d ${sddmThemeDir} 0755 root root - -"
-    # kevin-owned 0700 so no other user can plant a symlink for the root-run sync.
-    "d ${sddmThemeStagingDir} 0700 kevin kevin - -"
+    "d ${pkgs.sddm-theme.themeDir} 0755 kevin ${config.users.users.kevin.group} - -"
   ];
-
-  system.activationScripts.desktopctlSddmThemeBackground = {
-    text = /* bash */ ''
-      if [ ! -e "${sddmThemeBackgroundPath}" ]; then
-        install -D --mode=0644 ${pkgs.wallpapers}/lmao.png "${sddmThemeBackgroundPath}"
-      fi
-    '';
-  };
-
-  systemd.services.desktopctl-sddm-theme-sync = {
-    description = "Sync desktopctl theme and wallpaper into SDDM";
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = pkgs.writeShellScript "desktopctl-sddm-theme-sync" /* bash */ ''
-        set -eu
-
-        # Consume on every exit: PathExists would respawn this until both units fail.
-        trap 'rm --force "${sddmThemeStagingConfig}" "${sddmThemeStagingBackground}"' EXIT
-
-        if [ -f "${sddmThemeStagingBackground}" ] && [ ! -L "${sddmThemeStagingBackground}" ]; then
-          install -D --mode=0644 "${sddmThemeStagingBackground}" "${sddmThemeBackgroundPath}"
-        fi
-
-        if [ -f "${sddmThemeStagingConfig}" ] && [ ! -L "${sddmThemeStagingConfig}" ]; then
-          install -D --mode=0644 "${sddmThemeStagingConfig}" "${sddmThemeConfigPath}"
-        fi
-      '';
-    };
-  };
-
-  systemd.paths.desktopctl-sddm-theme-sync = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig = {
-      PathExists = sddmThemeStagingConfig;
-      PathChanged = sddmThemeStagingConfig;
-      Unit = "desktopctl-sddm-theme-sync.service";
-    };
-  };
 
   security.pki.certificateFiles = [
     ../certs/homelab-ca.crt

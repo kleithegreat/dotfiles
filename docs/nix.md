@@ -105,8 +105,9 @@ server. The server caches desktop entries across switches, so `nrs` replaces it.
 
 ### `nrs` mutes Hyprland's config watcher during activation
 Home Manager swaps `~/.config/hypr/` links one at a time and each swap triggers
-a reload against momentarily missing files. The restore trap covers
-`EXIT INT TERM` because EXIT alone does not run when SIGINT kills zsh.
+a reload against momentarily missing files. `desktopctl activate` compares
+contents, not links: every generation relinks every file. It restarts no user
+units, because Home Manager's sd-switch already restarts the ones that changed.
 
 ### Hyprland must follow the system nixpkgs
 It dlopens the system Mesa for its GBM allocator; with its own glibc a system

@@ -337,6 +337,32 @@ fn check_lua_output(stdout: &str, context: &str) -> Result<()> {
     Err(io::Error::other(format!("{context} failed: {}", stdout.trim())).into())
 }
 
+/// Run `command` through Hyprland with every argument intact.
+pub(crate) fn exec(command: &[String]) -> Result<()> {
+    dispatch(&exec_dispatcher(&shell_command(command)))
+}
+
+fn shell_command(command: &[String]) -> String {
+    command
+        .iter()
+        .map(|arg| crate::fs_util::shell_single_quote(arg))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) fn autoreload_disabled() -> Result<bool> {
+    #[derive(Deserialize)]
+    struct Disabled {
+        bool: bool,
+    }
+    let stdout = crate::cmd::output(["hyprctl", "getoption", "misc:disable_autoreload", "-j"])?;
+    Ok(serde_json::from_str::<Disabled>(&stdout)?.bool)
+}
+
+pub(crate) fn set_autoreload_disabled(disabled: bool) -> Result<()> {
+    set_config("misc:disable_autoreload", &disabled.to_string())
+}
+
 /// A dispatcher expression running `command` through Hyprland's `exec`.
 pub(crate) fn exec_dispatcher(command: &str) -> String {
     format!("hl.dsp.exec_cmd({})", lua_str(command))
@@ -844,6 +870,20 @@ mod tests {
         assert_eq!(lua_str(r#"say "hi""#), r#""say \"hi\"""#);
         assert_eq!(lua_str(r"C:\path"), r#""C:\\path""#);
         assert_eq!(lua_str("one\ntwo"), r#""one\ntwo""#);
+    }
+
+    #[test]
+    fn exec_keeps_every_argument_intact() {
+        let command = ["code", "a b.txt", "it's", "]==]"].map(str::to_owned);
+        let shell = super::shell_command(&command);
+        let output = std::process::Command::new("sh")
+            .args(["-c", &format!("printf '%s\\n' {shell}")])
+            .output()
+            .expect("sh should run");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "code\na b.txt\nit's\n]==]\n"
+        );
     }
 
     #[test]

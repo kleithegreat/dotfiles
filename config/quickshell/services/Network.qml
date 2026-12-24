@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell.Io
 import Quickshell.Networking
 
-// Reactive state from Quickshell.Networking; on-demand nmcli for IP/DNS details and enterprise auth.
+// Reactive state from Quickshell.Networking; `desktopctl network` for IP/DNS details and enterprise auth.
 QtObject {
     id: root
 
@@ -138,25 +138,6 @@ QtObject {
         return best;
     }
 
-    // nmcli escapes field separators inside values (an SSID "a:b").
-    function _split(line) {
-        const fields = [];
-        let current = "";
-        for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-            if (ch === "\\" && i + 1 < line.length) {
-                current += line[++i];
-            } else if (ch === ":") {
-                fields.push(current);
-                current = "";
-            } else {
-                current += ch;
-            }
-        }
-        fields.push(current);
-        return fields;
-    }
-
     function isKnown(name) {
         const net = _findNetwork(name);
         return net ? net.known : false;
@@ -229,7 +210,7 @@ QtObject {
         }
         if (details.running)
             return;
-        details.command = ["bash", "-c", _detailsScript, "--", device, linkType];
+        details.command = ["desktopctl", "network", "status", device];
         details.running = true;
     }
 
@@ -255,51 +236,18 @@ QtObject {
     }
 
     function _ingestDetails(text) {
-        const lines = text.split("\n");
-        let name = "";
-        let uuid = "";
-        let ip = "";
-        let gw = "";
-        const resolvers = [];
-        let netFreq = "";
-        let ethDuplex = "";
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const space = line.indexOf(" ");
-            if (space < 0)
-                continue;
-            const tag = line.slice(0, space);
-            const value = line.slice(space + 1);
-
-            if (tag === "INFO") {
-                const parts = _split(value);
-                const key = parts[0];
-                const field = parts.slice(1).join(":");
-                if (key === "GENERAL.CONNECTION")
-                    name = field;
-                else if (key === "GENERAL.CON-UUID")
-                    uuid = field;
-                else if (key === "IP4.GATEWAY")
-                    gw = field;
-                else if (key.indexOf("IP4.ADDRESS") === 0 && ip === "")
-                    ip = field;
-                else if (key.indexOf("IP4.DNS") === 0 && field !== "")
-                    resolvers.push(field);
-            } else if (tag === "FREQ") {
-                netFreq = value.trim();
-            } else if (tag === "DUPLEX") {
-                ethDuplex = value.trim();
-            }
+        if (text === "") {
+            _clearDetails();
+            return;
         }
-
-        connectionName = name;
-        connectionUuid = uuid;
-        ipAddress = ip;
-        gateway = gw;
-        dns = resolvers.join(", ");
-        frequency = netFreq;
-        ethernetDuplex = ethDuplex;
+        const link = JSON.parse(text);
+        connectionName = link.connection;
+        connectionUuid = link.uuid;
+        ipAddress = link.address ?? "";
+        gateway = link.gateway ?? "";
+        dns = link.dns.join(", ");
+        frequency = link.wifi ? link.wifi.frequency_mhz + " MHz" : "";
+        ethernetDuplex = link.duplex ?? "";
     }
 
     // ── Writes ─────────────────────────────────────────────────────────────
@@ -360,11 +308,11 @@ QtObject {
     }
 
     function connectEnterprise(name, identity, password) {
-        if (busy !== "" || writer.running || enterprise.running)
+        if (!wifiDevice || busy !== "" || writer.running || enterprise.running)
             return;
         busy = "connect";
         _enterpriseSecret = String(password || "").replace(/[\r\n]/g, "");
-        enterprise.command = ["bash", "-c", _enterpriseScript, "--", name, identity, device];
+        enterprise.command = ["desktopctl", "network", "join-enterprise", "--", wifiDevice.name, name, identity];
         enterprise.running = true;
     }
 
@@ -397,7 +345,7 @@ QtObject {
         if (connectionUuid === "" || device === "" || busy !== "" || writer.running)
             return;
         busy = "dns";
-        writer.command = ["bash", "-c", _dnsScript, "--", connectionUuid, server, device];
+        writer.command = ["desktopctl", "network", "dns", connectionUuid, device, server];
         writer.running = true;
     }
 
@@ -438,12 +386,6 @@ QtObject {
             Toast.error(ConnectionFailReason.toString(reason) || "Connection failed");
         }
     }
-
-    readonly property string _detailsScript: 'dev="$1"; kind="$2"; ' + 'nmcli --terse --fields GENERAL.CONNECTION,GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS dev show "$dev" 2>/dev/null | sed "s/^/INFO /"; ' + 'if [ "$kind" = "wifi" ]; then freq=$(nmcli --terse --fields ACTIVE,FREQ dev wifi list ifname "$dev" 2>/dev/null | awk --field-separator=: \'/^yes/{print $2; exit}\'); [ -n "$freq" ] && echo "FREQ $freq"; ' + 'elif [ "$kind" = "ethernet" ]; then duplex=$(cat "/sys/class/net/$dev/duplex" 2>/dev/null); [ -n "$duplex" ] && echo "DUPLEX $duplex"; fi'
-
-    readonly property string _dnsScript: 'if [ "$2" = "auto" ]; then nmcli con mod uuid "$1" ipv4.dns "" ipv4.ignore-auto-dns no; ' + 'else nmcli con mod uuid "$1" ipv4.dns "$2" ipv4.ignore-auto-dns yes; fi && nmcli dev reapply "$3"'
-
-    readonly property string _enterpriseScript: 'iface="$3"; ' + 'if [ -z "$iface" ]; then iface=$(nmcli --terse --fields TYPE,DEVICE dev status | awk --field-separator=: \'$1 == "wifi" { print $2; exit }\'); fi; ' + 'pwfile=$(mktemp); chmod 600 "$pwfile"; trap \'rm --force "$pwfile"\' EXIT; ' + 'IFS= read -r pw; printf \'802-1x.password:%s\n\' "$pw" > "$pwfile"; ' + 'nmcli connection add type wifi ifname "$iface" con-name "$1" ssid "$1" ' + 'wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity "$2" && ' + 'nmcli connection up id "$1" passwd-file "$pwfile"'
 
     readonly property Process _details: Process {
         id: details

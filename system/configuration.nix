@@ -136,34 +136,9 @@ in
     memoryPercent = 100;
   };
 
-  systemd.services.mglru-tuning = {
-    description = "Apply physical-host MGLRU tuning";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-    };
-    script = /* bash */ ''
-      if [ -w /sys/kernel/mm/lru_gen/enabled ]; then
-        printf 'y' > /sys/kernel/mm/lru_gen/enabled
-      fi
-
-      if [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ]; then
-        printf '1000' > /sys/kernel/mm/lru_gen/min_ttl_ms
-      fi
-    '';
-  };
-
-  systemd.services.kernel-oom-notifier = {
-    description = "Notify the desktop session about kernel OOM kills";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "systemd-journald.service" ];
-    serviceConfig = {
-      ExecStart = lib.getExe pkgs.kernel-oom-notifier;
-      Restart = "always";
-      RestartSec = "2s";
-    };
+  boot.kernel.sysfs.kernel.mm.lru_gen = {
+    enabled = "y";
+    min_ttl_ms = 1000;
   };
 
   nix.settings = {

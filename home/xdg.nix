@@ -22,7 +22,7 @@ let
     inherit name icon;
     comment = "Code Editing. Redefined.";
     genericName = "Text Editor";
-    exec = "${lib.getExe pkgs.hypr-exec} ${command} %F";
+    exec = "${lib.getExe pkgs.optimized.desktopctl} hypr exec ${command} %F";
     categories = [ "Utility" "TextEditor" "Development" "IDE" ];
     startupNotify = true;
     settings = {
@@ -33,7 +33,7 @@ let
     actions.new-empty-window = {
       name = "New Empty Window";
       inherit icon;
-      exec = "${lib.getExe pkgs.hypr-exec} ${command} --new-window %F";
+      exec = "${lib.getExe pkgs.optimized.desktopctl} hypr exec ${command} --new-window %F";
     };
   };
   hostHyprFile = file: fallback:

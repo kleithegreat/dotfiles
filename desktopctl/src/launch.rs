@@ -1,4 +1,4 @@
-use crate::paths;
+use crate::{paths, proc_util};
 use std::{
     env,
     fs::File,
@@ -6,7 +6,10 @@ use std::{
     os::unix::process::CommandExt,
     path::Path,
     process::Command,
+    time::Duration,
 };
+
+const EXIT_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub fn run() -> crate::Result<()> {
     let cursor_conf = paths::xdg_config_home()?.join("hypr/cursor-theme.lua");
@@ -29,6 +32,7 @@ pub fn run() -> crate::Result<()> {
         command.env("HYPRCURSOR_THEME", value);
     }
 
+    proc_util::stop_processes("quickshell", EXIT_TIMEOUT)?;
     Err(command.exec().into())
 }
 

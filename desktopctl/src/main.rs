@@ -1,3 +1,4 @@
+mod activation;
 mod airdrop;
 mod airpods;
 mod bridge;
@@ -12,6 +13,7 @@ mod hypr;
 mod ipc;
 mod l2cap;
 mod launch;
+mod network;
 mod night_light;
 mod paths;
 mod proc_util;
@@ -56,8 +58,11 @@ enum TopLevelCommand {
     /// Run Hyprland helper commands.
     #[command(subcommand)]
     Hypr(HyprCommand),
-    /// Export cursor variables and launch Quickshell.
+    /// Export cursor variables and launch Quickshell, replacing a running one.
     LaunchQuickshell,
+    /// Inspect and diagnose the network link.
+    #[command(subcommand)]
+    Network(network::NetworkCommand),
     /// Inspect and control night-light override state.
     #[command(subcommand)]
     NightLight(NightLightCommand),
@@ -76,6 +81,11 @@ enum TopLevelCommand {
     /// Start or stop the desktop host's heater miners.
     #[command(subcommand)]
     Heater(HeaterCommand),
+    /// Run a command that may activate a new generation, then reload what it changed.
+    Activate {
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
     /// Announce the laptop top row's mode; Hyprland runs this on Fn+Esc.
     FnLock,
     /// Remote-UX SSH bridge (browser open, clipboard server, cwd, upload).
@@ -217,6 +227,11 @@ enum BrightnessCommand {
 
 #[derive(Debug, Subcommand)]
 enum HyprCommand {
+    /// Run a command as a child of Hyprland, argument for argument.
+    Exec {
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
     /// Toggle floating and recenter when promoting a tiled window.
     ToggleFloat,
     /// Apply the laptop lid-switch monitor policy.
@@ -424,6 +439,7 @@ fn run() -> Result<()> {
         TopLevelCommand::Brightness(command) => run_brightness(command),
         TopLevelCommand::Hypr(command) => run_hypr(command),
         TopLevelCommand::LaunchQuickshell => launch::run(),
+        TopLevelCommand::Network(command) => network::run(command),
         TopLevelCommand::NightLight(command) => night_light::run(command),
         TopLevelCommand::Daemon { command } => run_daemon(command),
         TopLevelCommand::Session(command) => session::run(command),
@@ -432,6 +448,7 @@ fn run() -> Result<()> {
         TopLevelCommand::Heater(command) => run_heater(command),
         TopLevelCommand::AirDrop(command) => airdrop::run(command),
         TopLevelCommand::AirPods(command) => airpods::run(command),
+        TopLevelCommand::Activate { command } => std::process::exit(activation::run(&command)?),
         TopLevelCommand::FnLock => fn_lock::run(),
         TopLevelCommand::Bridge(command) => bridge::run(command),
     }
@@ -517,6 +534,7 @@ fn run_brightness_status(json: bool) -> Result<()> {
 
 fn run_hypr(command: HyprCommand) -> Result<()> {
     match command {
+        HyprCommand::Exec { command } => hypr::exec(&command),
         HyprCommand::ToggleFloat => hypr::toggle_float(),
         HyprCommand::LidSwitch {
             state,
@@ -565,6 +583,23 @@ fn run_heater(command: HeaterCommand) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrapped_commands_keep_their_own_flags() {
+        let cli = Cli::try_parse_from(["desktopctl", "hypr", "exec", "code", "--new-window", "a b"])
+            .expect("cli should parse");
+        let TopLevelCommand::Hypr(HyprCommand::Exec { command }) = cli.command else {
+            panic!("expected hypr exec command");
+        };
+        assert_eq!(command, ["code", "--new-window", "a b"]);
+
+        let cli = Cli::try_parse_from(["desktopctl", "activate", "sudo", "--version"])
+            .expect("cli should parse");
+        let TopLevelCommand::Activate { command } = cli.command else {
+            panic!("expected activate command");
+        };
+        assert_eq!(command, ["sudo", "--version"]);
+    }
 
     #[test]
     fn hypr_input_set_accepts_negative_values_without_double_dash() {

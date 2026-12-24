@@ -2,7 +2,11 @@ use std::{
     collections::{HashSet, VecDeque},
     fs, io,
     path::Path,
+    thread,
+    time::{Duration, Instant},
 };
+
+const POLL: Duration = Duration::from_millis(25);
 
 pub(crate) fn children(pid: i64) -> Vec<i64> {
     fs::read_dir(format!("/proc/{pid}/task"))
@@ -67,6 +71,22 @@ pub(crate) fn signal_processes(exact_name: &str, signal: libc::c_int) -> crate::
         .into());
     }
     Ok(signaled)
+}
+
+/// Terminates every `exact_name` process and waits up to `timeout` for them to go.
+pub(crate) fn stop_processes(exact_name: &str, timeout: Duration) -> crate::Result<()> {
+    signal_processes(exact_name, libc::SIGTERM)?;
+    wait_for_processes(exact_name, false, timeout);
+    Ok(())
+}
+
+/// Signals and spawns are asynchronous; whatever reads the process table next must
+/// see it as it settles, not as it was a moment ago.
+pub(crate) fn wait_for_processes(exact_name: &str, running: bool, timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    while find_processes(exact_name).next().is_some() != running && Instant::now() < deadline {
+        thread::sleep(POLL);
+    }
 }
 
 fn comm_matches(comm: &str, expected: &str) -> Option<bool> {

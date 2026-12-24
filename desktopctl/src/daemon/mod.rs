@@ -7,6 +7,7 @@ pub mod hypr;
 pub mod hypr_events;
 pub mod monitors;
 pub mod night_light;
+pub mod oom;
 pub mod power;
 pub mod server;
 pub mod session;
@@ -312,6 +313,11 @@ async fn run_async() -> crate::Result<()> {
             shutdown_rx.clone(),
             health.clone(),
         )
+    );
+
+    spawn_aux!(
+        "kernel oom watcher",
+        oom::run(shutdown_rx.clone(), health.clone())
     );
 
     spawn_aux!(
