@@ -4,7 +4,7 @@
 
 use super::Sample;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     ffi::CStr,
     fs,
     os::fd::AsRawFd,
@@ -14,7 +14,12 @@ use std::{
 const KEPT: usize = 12;
 
 #[derive(Default)]
-pub(super) struct Snapshot(HashMap<Key, Usage>);
+pub(super) struct Snapshot {
+    processes: HashMap<Key, Usage>,
+    /// Engine time by DRM client. Processes sharing a client share one entry,
+    /// under the name of the lowest pid.
+    gpu_clients: HashMap<String, (String, u64)>,
+}
 
 /// A pid alone can be reused within an interval.
 #[derive(PartialEq, Eq, Hash)]
@@ -25,10 +30,8 @@ struct Key {
 
 struct Usage {
     name: String,
-    is_kernel: bool,
     cpu_ticks: u64,
     runs: u64,
-    gpu_ns: u64,
 }
 
 pub(super) struct Share {
@@ -38,35 +41,37 @@ pub(super) struct Share {
     pub(super) runs_per_s: f64,
 }
 
-pub(super) fn snapshot(previous: Option<&Snapshot>) -> Snapshot {
+pub(super) fn snapshot() -> Snapshot {
     let mut pids: Vec<(u32, std::path::PathBuf)> = fs::read_dir("/proc")
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|entry| Some((entry.file_name().to_str()?.parse().ok()?, entry.path())))
         .collect();
-    // Deterministic ascending PID order ensures stable DRM client deduplication.
     pids.sort_unstable_by_key(|(pid, _)| *pid);
 
-    let mut gpu_clients = HashSet::new();
-    Snapshot(
-        pids.into_iter()
-            .filter_map(|(pid, path)| read_process(pid, &path, previous, &mut gpu_clients))
-            .collect(),
-    )
+    let mut snapshot = Snapshot::default();
+    for (pid, dir) in pids {
+        snapshot.add_process(pid, &dir);
+    }
+    snapshot
 }
 
-/// The heaviest groups of one sample. A process absent from `previous` started
-/// after it was taken, so its whole lifetime belongs to this interval.
+/// The heaviest groups of one sample. A process or DRM client absent from
+/// `previous` started after it was taken, so its whole lifetime belongs to this
+/// interval.
 pub(super) fn attribute(previous: &Snapshot, current: &Snapshot, sample: &Sample) -> Vec<Share> {
     let mut groups: HashMap<&str, [u64; 3]> = HashMap::new();
-    for (key, now) in &current.0 {
-        let before = previous.0.get(key);
+    for (key, now) in &current.processes {
+        let before = previous.processes.get(key);
         let delta = |field: fn(&Usage) -> u64| field(now).saturating_sub(before.map_or(0, field));
         let group = groups.entry(&now.name).or_default();
         group[0] += delta(|usage| usage.cpu_ticks);
         group[1] += delta(|usage| usage.runs);
-        group[2] += delta(|usage| usage.gpu_ns);
+    }
+    for (client, (name, now)) in &current.gpu_clients {
+        let before = previous.gpu_clients.get(client).map_or(0, |(_, ns)| *ns);
+        groups.entry(name).or_default()[2] += now.saturating_sub(before);
     }
 
     let [_, _, core_w, uncore_w] = sample.watts;
@@ -105,36 +110,28 @@ fn fraction(part: u64, whole: u64) -> f64 {
     }
 }
 
-fn read_process(
-    pid: u32,
-    dir: &Path,
-    previous: Option<&Snapshot>,
-    gpu_clients: &mut HashSet<String>,
-) -> Option<(Key, Usage)> {
-    let (comm, cpu_ticks, start) = parse_stat(&fs::read_to_string(dir.join("stat")).ok()?)?;
-    let key = Key { pid, start };
-    let (name, is_kernel) = match previous.and_then(|snap| snap.0.get(&key)) {
-        Some(prev) => (prev.name.clone(), prev.is_kernel),
-        None => {
-            let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
-            (group_name(&comm, &cmdline), cmdline.is_empty())
+impl Snapshot {
+    fn add_process(&mut self, pid: u32, dir: &Path) -> Option<()> {
+        let (comm, cpu_ticks, start) = parse_stat(&fs::read_to_string(dir.join("stat")).ok()?)?;
+        let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
+        let name = group_name(&comm, &cmdline);
+        let is_kernel = cmdline.is_empty();
+        if !is_kernel {
+            for (client, ns) in gpu_clients(dir) {
+                self.gpu_clients.entry(client).or_insert((name.clone(), ns));
+            }
         }
-    };
-    let gpu_ns = if is_kernel {
-        0
-    } else {
-        gpu_ns(dir, gpu_clients)
-    };
-    Some((
-        key,
-        Usage {
-            name,
-            is_kernel,
-            cpu_ticks,
-            runs: task_runs(dir),
-            gpu_ns,
-        },
-    ))
+        let runs = task_runs(dir);
+        self.processes.insert(
+            Key { pid, start },
+            Usage {
+                name,
+                cpu_ticks,
+                runs,
+            },
+        );
+        Some(())
+    }
 }
 
 /// `(comm, utime + stime, starttime)`; comm may itself hold spaces and parentheses.
@@ -190,17 +187,17 @@ fn task_runs(dir: &Path) -> u64 {
 }
 
 /// Only the process's own user may read its fds; others count as no GPU time.
-fn gpu_ns(dir: &Path, gpu_clients: &mut HashSet<String>) -> u64 {
+fn gpu_clients(dir: &Path) -> Vec<(String, u64)> {
     let fd_dir = dir.join("fd");
     let Ok(fd_dir_file) = fs::File::open(&fd_dir) else {
-        return 0;
+        return Vec::new();
     };
     let Ok(fds) = fs::read_dir(&fd_dir) else {
-        return 0;
+        return Vec::new();
     };
     let dirfd = fd_dir_file.as_raw_fd();
     let mut buf = [0u8; 32];
-    let mut total = 0;
+    let mut clients = Vec::new();
 
     for fd in fds.flatten() {
         let name = fd.file_name();
@@ -229,17 +226,16 @@ fn gpu_ns(dir: &Path, gpu_clients: &mut HashSet<String>) -> u64 {
             continue;
         }
         if let Ok(fdinfo) = fs::read_to_string(dir.join("fdinfo").join(name))
-            && let Some((client, ns)) = parse_fdinfo(&fdinfo)
-            && gpu_clients.insert(client)
+            && let Some(client) = parse_fdinfo(&fdinfo)
         {
-            total += ns;
+            clients.push(client);
         }
     }
-    total
+    clients
 }
 
 /// A DRM client's identity and its engine time summed over engines. Dup'd fds
-/// share one client, so callers count each client once.
+/// share one client.
 fn parse_fdinfo(fdinfo: &str) -> Option<(String, u64)> {
     let mut pdev = None;
     let mut client = None;
@@ -268,13 +264,21 @@ fn parse_fdinfo(fdinfo: &str) -> Option<(String, u64)> {
 mod tests {
     use super::*;
 
-    fn usage(name: &str, cpu_ticks: u64, runs: u64, gpu_ns: u64) -> Usage {
-        Usage {
-            name: name.to_owned(),
-            is_kernel: false,
-            cpu_ticks,
-            runs,
-            gpu_ns,
+    fn snapshot<const P: usize, const C: usize>(
+        processes: [(u32, u64, &str, u64, u64); P],
+        clients: [(&str, &str, u64); C],
+    ) -> Snapshot {
+        Snapshot {
+            processes: processes
+                .map(|(pid, start, name, cpu_ticks, runs)| {
+                    let name = name.to_owned();
+                    let usage = Usage { name, cpu_ticks, runs };
+                    (Key { pid, start }, usage)
+                })
+                .into(),
+            gpu_clients: clients
+                .map(|(client, name, ns)| (client.to_owned(), (name.to_owned(), ns)))
+                .into(),
         }
     }
 
@@ -290,40 +294,60 @@ mod tests {
     }
 
     #[test]
-    fn watts_split_by_cpu_and_engine_time_across_a_programs_processes() {
-        let previous = Snapshot(HashMap::from([
-            (Key { pid: 1, start: 10 }, usage("helium", 100, 10, 0)),
-            (Key { pid: 2, start: 10 }, usage("helium", 50, 10, 1_000)),
-            (Key { pid: 3, start: 10 }, usage("kitty", 0, 0, 0)),
-        ]));
-        let current = Snapshot(HashMap::from([
-            (Key { pid: 1, start: 10 }, usage("helium", 120, 20, 0)),
-            (Key { pid: 2, start: 10 }, usage("helium", 70, 20, 4_000)),
-            (Key { pid: 3, start: 10 }, usage("kitty", 10, 5, 1_000)),
-        ]));
-        let shares = attribute(&previous, &current, &sample());
-        let names: Vec<&str> = shares.iter().map(|share| share.name.as_str()).collect();
-        assert_eq!(names, ["helium", "kitty"]);
-        assert_eq!(shares[0].cpu_w, Some(1.6));
-        assert_eq!(shares[0].gpu_w, Some(0.75));
-        assert_eq!(shares[0].runs_per_s, 4.0);
-        assert_eq!(shares[1].cpu_w, Some(0.4));
+    fn shares_split_the_watts_by_what_each_group_used_since_the_last_sample() {
+        let previous = snapshot(
+            [
+                (1, 10, "helium", 100, 10),
+                (2, 10, "helium", 50, 10),
+                (4, 10, "idle", 7, 7),
+                (5, 10, "old", 500, 0),
+            ],
+            [("shared", "helium", 1_000)],
+        );
+        let current = snapshot(
+            [
+                (1, 10, "helium", 120, 20),
+                (2, 10, "helium", 70, 20),
+                (3, 10, "kitty", 10, 5),
+                (4, 10, "idle", 7, 7),
+                (5, 99, "new", 5, 0),
+            ],
+            [("shared", "helium", 4_000), ("own", "kitty", 1_000)],
+        );
+        let shares: Vec<_> = attribute(&previous, &current, &sample())
+            .into_iter()
+            .map(|share| (share.name, share.cpu_w, share.gpu_w, share.runs_per_s))
+            .collect();
+        assert_eq!(
+            shares,
+            [
+                ("helium".to_owned(), Some(1.6), Some(0.75), 4.0),
+                ("kitty".to_owned(), Some(0.4), Some(0.25), 1.0),
+                ("new".to_owned(), Some(0.2), Some(0.0), 0.0),
+            ]
+        );
     }
 
     #[test]
-    fn a_reused_pid_counts_from_zero_and_idle_programs_are_dropped() {
-        let previous = Snapshot(HashMap::from([
-            (Key { pid: 1, start: 10 }, usage("old", 500, 0, 0)),
-            (Key { pid: 2, start: 10 }, usage("idle", 7, 7, 0)),
-        ]));
-        let current = Snapshot(HashMap::from([
-            (Key { pid: 1, start: 99 }, usage("new", 5, 0, 0)),
-            (Key { pid: 2, start: 10 }, usage("idle", 7, 7, 0)),
-        ]));
+    fn a_shared_gpu_client_is_not_billed_again_when_its_first_holder_exits() {
+        let previous = snapshot([(1, 1, "a", 0, 0), (2, 1, "b", 0, 0)], [("c", "a", 900)]);
+        let current = snapshot([(2, 1, "b", 0, 0)], [("c", "b", 1_000), ("d", "e", 300)]);
         let shares = attribute(&previous, &current, &sample());
-        assert_eq!(shares.len(), 1);
-        assert_eq!(shares[0].name, "new");
-        assert_eq!(shares[0].cpu_w, Some(0.2));
+        let watts: Vec<_> = shares.iter().map(|share| (&*share.name, share.gpu_w)).collect();
+        assert_eq!(watts, [("e", Some(0.75)), ("b", Some(0.25))]);
+    }
+
+    #[test]
+    fn a_process_that_execs_is_regrouped() {
+        let dir = crate::test_support::TempDir::new("desktopctl-proc-name").expect("temp dir");
+        for (comm, cmdline) in [("sh", "/bin/sh\0launch\0"), ("firefox", "/bin/firefox\0")] {
+            let stat = format!("7 ({comm}) S 1 7 7 0 -1 0 0 0 0 0 5 5 0 0 20 0 1 0 9876 0 0");
+            fs::write(dir.path().join("stat"), stat).expect("write stat");
+            fs::write(dir.path().join("cmdline"), cmdline).expect("write cmdline");
+            let mut snapshot = Snapshot::default();
+            snapshot.add_process(7, dir.path()).expect("process");
+            assert_eq!(snapshot.processes[&Key { pid: 7, start: 9876 }].name, comm);
+        }
     }
 
     #[test]
@@ -360,33 +384,5 @@ mod tests {
             parse_fdinfo(fdinfo),
             Some(("0000:00:02.0/45".to_owned(), 320))
         );
-    }
-
-    #[test]
-    fn read_process_reuses_previous_name_for_matching_pid_and_start() {
-        let dir = crate::test_support::TempDir::new("desktopctl-proc-cache").expect("temp dir");
-        let stat = "123 (orig) S 1 123 123 0 -1 0 0 0 0 0 5 5 0 0 20 0 1 0 9876 0 0\n";
-        fs::write(dir.path().join("stat"), stat).expect("write stat");
-        // No cmdline file on second read; previous entry's name should still be reused.
-        let prev = Snapshot(HashMap::from([(
-            Key {
-                pid: 123,
-                start: 9876,
-            },
-            Usage {
-                name: "cached-app".to_owned(),
-                is_kernel: false,
-                cpu_ticks: 5,
-                runs: 1,
-                gpu_ns: 0,
-            },
-        )]));
-        let mut gpu_clients = HashSet::new();
-        let (key, usage) =
-            read_process(123, dir.path(), Some(&prev), &mut gpu_clients).expect("process read");
-        assert_eq!(key.pid, 123);
-        assert_eq!(key.start, 9876);
-        assert_eq!(usage.name, "cached-app");
-        assert_eq!(usage.cpu_ticks, 10);
     }
 }

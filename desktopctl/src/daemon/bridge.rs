@@ -5,16 +5,17 @@ use crate::{
     },
     cmd,
     daemon::{
-        SubsystemHealth,
+        SubsystemHealth, lock_mutex,
         server::{prepare_socket_path, read_bounded_line, write_error, write_ok},
     },
 };
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use std::{
-    collections::{HashMap, HashSet},
-    io::{self, Write},
+    collections::HashMap,
+    io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -30,7 +31,8 @@ const MAX_CLIPBOARD_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Default)]
 struct BridgeState {
-    forwarded: HashSet<(PathBuf, u16)>,
+    /// Local port by control socket and remote port.
+    forwarded: HashMap<(PathBuf, u16), u16>,
     last_cwd: HashMap<PathBuf, (String, Instant)>,
 }
 
@@ -121,16 +123,15 @@ fn dispatch(request: BridgeRequest, state: &Arc<Mutex<BridgeState>>) -> crate::R
             Ok(serde_json::json!({ "opened": true }))
         }
         BridgeRequest::ClipboardList { primary } => {
-            let types = handle_clipboard_list(primary)?;
+            let types = bridge::wl_paste_types(primary)?;
             Ok(serde_json::to_value(ClipboardListResponse { types })?)
         }
-        BridgeRequest::ClipboardRead {
-            mime,
-            primary,
-            no_newline,
-        } => {
-            let resp = handle_clipboard_read(mime.as_deref(), primary, no_newline)?;
-            Ok(serde_json::to_value(resp)?)
+        BridgeRequest::ClipboardRead { mime, primary } => {
+            let data = bridge::wl_paste(&mime, primary)?;
+            Ok(serde_json::to_value(ClipboardReadResponse {
+                found: data.is_some(),
+                data_b64: BASE64.encode(within_limit(data.unwrap_or_default())?),
+            })?)
         }
         BridgeRequest::ClipboardWrite {
             mime,
@@ -138,7 +139,13 @@ fn dispatch(request: BridgeRequest, state: &Arc<Mutex<BridgeState>>) -> crate::R
             clear,
             data_b64,
         } => {
-            handle_clipboard_write(mime.as_deref(), primary, clear, &data_b64)?;
+            let mut args = Vec::new();
+            args.extend(primary.then_some("--primary"));
+            args.extend(clear.then_some("--clear"));
+            if let Some(mime) = &mime {
+                args.extend(["--type", mime]);
+            }
+            bridge::wl_copy(&args, &within_limit(BASE64.decode(data_b64)?)?)?;
             Ok(serde_json::json!({}))
         }
         BridgeRequest::CwdReport { cwd, ssh_connection } => {
@@ -161,172 +168,70 @@ fn handle_open(
     bridge::validate_http_url(url).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
 
     let cm = control_path.or_else(|| bridge::resolve_control_path_from_ssh_connection(ssh_connection));
-    let mut final_url = url.to_owned();
-
-    if let (Some(target), Some(cm)) = (bridge::extract_loopback_target(url), cm) {
-        let port = match target {
-            LoopbackTarget::Direct(p) | LoopbackTarget::Callback(p) => p,
-        };
-        let already_ours = state
-            .lock()
-            .map(|guard| guard.forwarded.contains(&(cm.clone(), port)))
-            .unwrap_or(false);
-
-        if already_ours && bridge::loopback_port_listening(port) {
-            // Forward is already active for this ControlPath and reachable locally.
-        } else if matches!(target, LoopbackTarget::Direct(_)) && bridge::loopback_port_listening(port) {
-            let allocated = ssh_forward_dynamic(&cm, port)?;
-            final_url = bridge::rewrite_url_port(url, allocated);
-            if let Ok(mut guard) = state.lock() {
-                guard.forwarded.insert((cm, allocated));
-            }
-        } else if !bridge::loopback_port_listening(port) {
-            ssh_forward_port(&cm, port)?;
-            if let Ok(mut guard) = state.lock() {
-                guard.forwarded.insert((cm, port));
-            }
+    let url = match (bridge::extract_loopback_target(url), cm) {
+        (Some(LoopbackTarget::Direct(port)), Some(cm)) => {
+            bridge::rewrite_url_port(url, forwarded_port(cm, port, state)?)
         }
-    }
-
-    cmd::spawn_detached(["xdg-open", &final_url])
+        // The provider sends the browser to this exact port, so it can't move.
+        (Some(LoopbackTarget::Callback(port)), Some(cm)) => {
+            if !bridge::loopback_port_listening(port) {
+                ssh_forward(&cm, port, port)?;
+            }
+            url.to_owned()
+        }
+        _ => url.to_owned(),
+    };
+    cmd::spawn_detached(["xdg-open", &url])
 }
 
-fn ssh_forward_port(cm: &Path, port: u16) -> crate::Result<()> {
-    let spec = format!("{port}:127.0.0.1:{port}");
+/// The local port reaching `port` on the remote: the same number, unless
+/// something local already answers there.
+fn forwarded_port(cm: PathBuf, port: u16, state: &Mutex<BridgeState>) -> crate::Result<u16> {
+    let key = (cm, port);
+    let open = lock_mutex(state, "ssh bridge")?
+        .forwarded
+        .get(&key)
+        .copied()
+        .filter(|local| bridge::loopback_port_listening(*local));
+    if let Some(local) = open {
+        return Ok(local);
+    }
+    let wanted = if bridge::loopback_port_listening(port) {
+        0
+    } else {
+        port
+    };
+    let local = ssh_forward(&key.0, wanted, port)?;
+    lock_mutex(state, "ssh bridge")?.forwarded.insert(key, local);
+    Ok(local)
+}
+
+/// Forwards a local port, any free one for 0, and returns it.
+fn ssh_forward(cm: &Path, local: u16, remote: u16) -> crate::Result<u16> {
     let output = Command::new("ssh")
         .arg("-S")
         .arg(cm)
-        .args(["-O", "forward", "-L", &spec, "_"])
-        .output()?;
-    if output.status.success() {
-        return Ok(());
-    }
-    Err(cmd::command_error("ssh -O forward", &output).into())
-}
-
-fn ssh_forward_dynamic(cm: &Path, remote_port: u16) -> crate::Result<u16> {
-    let spec = format!("0:127.0.0.1:{remote_port}");
-    let output = Command::new("ssh")
-        .arg("-S")
-        .arg(cm)
-        .args(["-O", "forward", "-L", &spec, "_"])
+        .args(["-O", "forward", "-L"])
+        .arg(format!("{local}:127.0.0.1:{remote}"))
+        .arg("_")
         .output()?;
     if !output.status.success() {
         return Err(cmd::command_error("ssh -O forward", &output).into());
     }
-    let allocated: u16 = String::from_utf8_lossy(&output.stdout)
+    if local != 0 {
+        return Ok(local);
+    }
+    String::from_utf8_lossy(&output.stdout)
         .trim()
         .parse()
-        .map_err(|_| io::Error::other("ssh -O forward did not return an allocated port"))?;
-    if allocated == 0 {
-        return Err(io::Error::other("ssh -O forward returned port 0").into());
-    }
-    Ok(allocated)
+        .map_err(|_| io::Error::other("ssh -O forward did not return an allocated port").into())
 }
 
-fn handle_clipboard_list(primary: bool) -> crate::Result<Vec<String>> {
-    let mut cmd = Command::new("wl-paste");
-    cmd.arg("--list-types");
-    if primary {
-        cmd.arg("--primary");
+fn within_limit(data: Vec<u8>) -> crate::Result<Vec<u8>> {
+    if data.len() > MAX_CLIPBOARD_BYTES {
+        return Err(crate::invalid_data("clipboard payload exceeds 32 MiB").into());
     }
-    let output = cmd.output()?;
-    if !output.status.success() {
-        return Ok(Vec::new());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(ToOwned::to_owned)
-        .collect())
-}
-
-fn handle_clipboard_read(
-    mime: Option<&str>,
-    primary: bool,
-    no_newline: bool,
-) -> crate::Result<ClipboardReadResponse> {
-    let mut cmd = Command::new("wl-paste");
-    if primary {
-        cmd.arg("--primary");
-    }
-    if no_newline {
-        cmd.arg("--no-newline");
-    }
-    if let Some(mime) = mime {
-        cmd.args(["--type", mime]);
-    }
-    let output = cmd.output()?;
-    if !output.status.success() {
-        return Ok(ClipboardReadResponse {
-            found: false,
-            data_b64: String::new(),
-        });
-    }
-    if output.stdout.len() > MAX_CLIPBOARD_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "clipboard payload exceeds 32 MiB",
-        )
-        .into());
-    }
-    Ok(ClipboardReadResponse {
-        found: true,
-        data_b64: bridge::base64_encode(&output.stdout),
-    })
-}
-
-fn handle_clipboard_write(
-    mime: Option<&str>,
-    primary: bool,
-    clear: bool,
-    data_b64: &str,
-) -> crate::Result<()> {
-    // wl-copy forks a background helper that inherits stdout/stderr; piping either hangs wait().
-    let mut cmd = Command::new("wl-copy");
-    if primary {
-        cmd.arg("--primary");
-    }
-    if clear {
-        cmd.arg("--clear");
-        let status = cmd
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()?;
-        if !status.success() {
-            return Err(io::Error::other(format!("wl-copy --clear failed: {status}")).into());
-        }
-        return Ok(());
-    }
-
-    let bytes = bridge::base64_decode(data_b64)?;
-    if bytes.len() > MAX_CLIPBOARD_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "clipboard payload exceeds 32 MiB",
-        )
-        .into());
-    }
-    if let Some(mime) = mime {
-        cmd.args(["--type", mime]);
-    }
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .expect("piped stdin")
-        .write_all(&bytes)?;
-    let status = child.wait()?;
-    if !status.success() {
-        return Err(io::Error::other(format!("wl-copy failed: {status}")).into());
-    }
-    Ok(())
+    Ok(data)
 }
 
 fn handle_cwd_report(
@@ -353,30 +258,15 @@ fn handle_cwd_query(
         };
     };
     guard.last_cwd.retain(|cm, _| cm.exists());
-
-    if let Some(cm) = control_path {
-        let cwd = guard.last_cwd.get(cm).map(|(cwd, _)| cwd.clone());
-        return CwdQueryResponse {
-            control_path: Some(cm.to_path_buf()),
-            cwd,
-        };
-    }
-
-    match guard
-        .last_cwd
-        .iter()
-        .max_by_key(|(_, (_, ts))| *ts)
-        .map(|(cm, (cwd, _))| (cm.clone(), cwd.clone()))
-    {
-        Some((cm, cwd)) => CwdQueryResponse {
-            control_path: Some(cm),
-            cwd: Some(cwd),
-        },
-        None => CwdQueryResponse {
-            control_path: None,
-            cwd: None,
-        },
-    }
+    let control_path = control_path.map(Path::to_path_buf).or_else(|| {
+        let latest = guard.last_cwd.iter().max_by_key(|(_, (_, at))| *at);
+        latest.map(|(cm, _)| cm.clone())
+    });
+    let cwd = control_path
+        .as_ref()
+        .and_then(|cm| guard.last_cwd.get(cm))
+        .map(|(cwd, _)| cwd.clone());
+    CwdQueryResponse { control_path, cwd }
 }
 
 #[cfg(test)]
@@ -430,7 +320,7 @@ mod tests {
 
         let now = Instant::now();
         let state = Arc::new(Mutex::new(BridgeState {
-            forwarded: HashSet::new(),
+            forwarded: HashMap::new(),
             last_cwd: HashMap::from([
                 (live_old, ("/tmp/old".to_owned(), now)),
                 (

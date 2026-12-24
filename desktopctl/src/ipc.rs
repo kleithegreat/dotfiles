@@ -151,29 +151,18 @@ impl RpcRequest {
     pub(crate) fn from_line(line: &str) -> Result<Self, String> {
         let mut value: serde_json::Value =
             serde_json::from_str(line).map_err(|error| format!("invalid request: {error}"))?;
-        let first_err = match serde_json::from_value(value.clone()) {
-            Ok(rpc) => return Ok(rpc),
-            Err(error) => error,
-        };
-        // Clients such as Quickshell omit `"params"` on defaulted methods like `subscribe`.
-        if value.get("params").is_none_or(serde_json::Value::is_null) {
-            let had_null = value.get("params").is_some();
-            if let Some(obj) = value.as_object_mut() {
-                obj.insert("params".to_owned(), serde_json::json!({}));
-            }
-            if let Ok(rpc) = serde_json::from_value(value.clone()) {
+        // Unit methods take no `params`, defaulted ones need them; clients may omit or null either.
+        if let Some(request) = value.as_object_mut()
+            && request.get("params").is_none_or(serde_json::Value::is_null)
+        {
+            request.remove("params");
+            let mut defaulted = request.clone();
+            defaulted.insert("params".to_owned(), serde_json::json!({}));
+            if let Ok(rpc) = serde_json::from_value(defaulted.into()) {
                 return Ok(rpc);
             }
-            if had_null {
-                if let Some(obj) = value.as_object_mut() {
-                    obj.remove("params");
-                }
-                if let Ok(rpc) = serde_json::from_value(value) {
-                    return Ok(rpc);
-                }
-            }
         }
-        Err(first_err.to_string())
+        serde_json::from_value(value).map_err(|error| error.to_string())
     }
 }
 

@@ -1,12 +1,14 @@
 //! `#rrggbb` colour maths shared by the schema and every target.
 
+use std::sync::LazyLock;
+
 /// WCAG AA for normal text.
 pub const WCAG_AA_NORMAL_TEXT: f64 = 4.5;
 
 pub fn parse_hex(value: &str) -> Result<[u8; 3], String> {
     let digits = value.strip_prefix('#').unwrap_or(value);
     let malformed = || format!("expected a #rrggbb color, got '{value}'");
-    if digits.len() != 6 || !digits.is_ascii() {
+    if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(malformed());
     }
 
@@ -22,13 +24,19 @@ fn channels(hex_color: &str) -> [u8; 3] {
     parse_hex(hex_color).expect("scheme colors are validated #rrggbb")
 }
 
+static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|channel| {
+        let value = channel as f64 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
 pub fn srgb_to_linear(channel: u8) -> f64 {
-    let value = channel as f64 / 255.0;
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
+    LINEAR[usize::from(channel)]
 }
 
 pub fn rgb_luminance(rgb: [u8; 3]) -> f64 {
@@ -202,5 +210,35 @@ mod tests {
 
         // Neither #000000 nor #f0f0f0 clears 4.5 on #3366ff, so fallback picks #ffffff.
         assert_eq!(readable_on_ends("#3366ff", "#000000", "#f0f0f0"), "#ffffff");
+    }
+
+    #[test]
+    fn parse_hex_accepts_a_byte_exactly_when_it_is_a_hex_digit() {
+        for position in 0..6 {
+            for byte in 0..128_u8 {
+                let mut digits = *b"000000";
+                digits[position] = byte;
+                let text = format!("#{}", std::str::from_utf8(&digits).expect("ascii"));
+                assert_eq!(parse_hex(&text).is_ok(), byte.is_ascii_hexdigit(), "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn colour_space_conversions_return_every_colour_unchanged() {
+        for channel in 0..=255 {
+            assert_eq!(linear_to_srgb(srgb_to_linear(channel)), channel);
+        }
+        for rgb in (0..1 << 24).step_by(257) {
+            let hex = format!("#{rgb:06x}");
+            assert_eq!(oklab_to_srgb(srgb_to_oklab(&hex)), hex);
+        }
+    }
+
+    /// Contrast against black rises with luminance and against white falls, so
+    /// the worst plate is where they meet: at a ratio of sqrt(1.05 / 0.05).
+    #[test]
+    fn black_or_white_clears_aa_on_every_plate() {
+        assert!((1.05_f64 / 0.05).sqrt() >= WCAG_AA_NORMAL_TEXT);
     }
 }

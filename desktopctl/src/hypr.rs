@@ -76,6 +76,8 @@ pub(crate) struct MonitorInfo {
     pub(crate) height: f64,
     #[serde(default)]
     scale: f64,
+    #[serde(default)]
+    transform: i64,
     #[serde(rename = "activeWorkspace", default)]
     active_workspace: WorkspaceRef,
 }
@@ -357,7 +359,11 @@ pub(crate) fn toggle_float() -> Result<()> {
 
     let mut commands = vec!["hl.dsp.window.float()".to_owned()];
 
-    if let Some((width, height)) = float_size()? {
+    let monitors = query_monitors()?;
+    let focused = monitors
+        .iter()
+        .find(|monitor| monitor.focused && !monitor.disabled);
+    if let Some((width, height)) = focused.and_then(float_size) {
         commands.push(format!(
             "hl.dsp.window.resize({{ x = {width}, y = {height}, relative = false }})"
         ));
@@ -368,26 +374,21 @@ pub(crate) fn toggle_float() -> Result<()> {
     dispatch_batch(&commands)
 }
 
-/// The pixel size a promoted window should take on the focused monitor.
-fn float_size() -> Result<Option<(i64, i64)>> {
-    let monitors = query_monitors()?;
-    let Some(monitor) = monitors
-        .iter()
-        .find(|monitor| monitor.focused && !monitor.disabled)
-    else {
-        return Ok(None);
-    };
-
-    // Window geometry is logical; `hyprctl monitors` reports the physical mode.
+/// Window geometry is logical; `hyprctl monitors` reports the unrotated mode.
+fn float_size(monitor: &MonitorInfo) -> Option<(i64, i64)> {
     let scale = if monitor.scale > 0.0 {
         monitor.scale
     } else {
         1.0
     };
-    let width = (monitor.width / scale * FLOAT_SIZE_RATIO).round() as i64;
-    let height = (monitor.height / scale * FLOAT_SIZE_RATIO).round() as i64;
-
-    Ok((width > 0 && height > 0).then_some((width, height)))
+    let [width, height] = [monitor.width, monitor.height]
+        .map(|pixels| (pixels / scale * FLOAT_SIZE_RATIO).round() as i64);
+    let size = if monitor.transform % 2 == 1 {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    (width > 0 && height > 0).then_some(size)
 }
 
 /// Apply the laptop lid-switch monitor policy.
@@ -748,7 +749,7 @@ fn parse_sensitivity(value: &str) -> Result<f64> {
         return Err(crate::invalid_input("sensitivity must be between -1.0 and 1.0").into());
     }
 
-    Ok(round_decimal(parsed))
+    Ok(parsed)
 }
 
 fn parse_accel_profile(value: &str) -> Result<AccelProfile> {
@@ -770,7 +771,7 @@ fn parse_scroll_factor(value: &str, label: &str) -> Result<f64> {
         return Err(crate::invalid_input(format!("{label} must be greater than 0")).into());
     }
 
-    Ok(round_decimal(parsed))
+    Ok(parsed)
 }
 
 fn parse_finite_decimal(value: &str, label: &str) -> Result<f64> {
@@ -783,7 +784,7 @@ fn parse_finite_decimal(value: &str, label: &str) -> Result<f64> {
         return Err(crate::invalid_input(format!("{label} must be finite")).into());
     }
 
-    Ok(parsed)
+    Ok(round_decimal(parsed))
 }
 
 fn round_decimal(value: f64) -> f64 {
@@ -831,7 +832,7 @@ pub(crate) fn lua_str(value: &str) -> String {
 mod tests {
     use super::{
         AccelProfile, InputSetting, InputState, MonitorInfo, WorkspaceInfo, WorkspaceRuleInfo,
-        check_lua_output, config_expression, format_decimal, lua_str, monitor_enable_expression,
+        check_lua_output, config_expression, float_size, format_decimal, lua_str, monitor_enable_expression,
         orphaned_pinned_workspaces, parse_input_state_from_str, parse_scroll_factor,
         parse_sensitivity, reclaim_target, render_input_runtime_state,
     };
@@ -1097,5 +1098,45 @@ return {
         assert_eq!(format_decimal(0.755), "0.76");
         assert_eq!(format_decimal(-0.5), "-0.5");
         assert_eq!(format_decimal(-0.001), "0.0");
+    }
+
+    #[test]
+    fn every_accepted_input_value_survives_the_runtime_file() {
+        for value in ["0.001", "0.004", "0.005", "0.01", "0.25", "1", "12.345"] {
+            let Ok(factor) = parse_scroll_factor(value, "scroll_factor") else {
+                continue;
+            };
+            let state = InputState {
+                scroll_factor: factor,
+                ..InputState::default()
+            };
+            let mut read = InputState {
+                scroll_factor: 99.0,
+                ..InputState::default()
+            };
+            parse_input_state_from_str(&render_input_runtime_state(&state), &mut read);
+            assert_eq!(read.scroll_factor, factor, "scroll_factor {value}");
+        }
+        for hundredths in -10_000..=10_000 {
+            let value = f64::from(hundredths) / 100.0;
+            assert_eq!(format_decimal(value).parse(), Ok(value));
+        }
+    }
+
+    #[test]
+    fn a_promoted_window_keeps_the_shape_of_a_rotated_monitor() {
+        for transform in 0..8 {
+            let monitor = MonitorInfo {
+                scale: 1.25,
+                transform,
+                ..MonitorInfo::for_test("DP-1", "", 2000.0, 1000.0)
+            };
+            let expected = if transform % 2 == 1 {
+                (600, 1200)
+            } else {
+                (1200, 600)
+            };
+            assert_eq!(float_size(&monitor), Some(expected));
+        }
     }
 }

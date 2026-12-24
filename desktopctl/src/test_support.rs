@@ -87,3 +87,23 @@ impl Drop for TempDir {
         let _ = fs::remove_dir_all(&self.path);
     }
 }
+
+/// A deterministic generator (SplitMix64), so a failing case fails every run.
+pub(crate) struct Rng(pub(crate) u64);
+
+impl Rng {
+    pub(crate) fn below(&mut self, bound: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % bound as u64) as usize
+    }
+
+    /// Up to `max` of `pieces`, joined.
+    pub(crate) fn text(&mut self, pieces: &[&str], max: usize) -> String {
+        (0..self.below(max + 1))
+            .map(|_| pieces[self.below(pieces.len())])
+            .collect()
+    }
+}

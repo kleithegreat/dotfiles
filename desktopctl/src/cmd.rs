@@ -4,7 +4,7 @@ use std::{
     fs,
     io::{self, Write as _},
     os::unix::fs::PermissionsExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     thread,
 };
@@ -28,13 +28,17 @@ pub(crate) fn command_error(label: &str, output: &Output) -> io::Error {
 }
 
 pub(crate) fn find_command(name: &str) -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    env::split_paths(&path_var)
+    find_command_outside(name, None)
+}
+
+pub(crate) fn find_command_outside(name: &str, excluded: Option<&Path>) -> Option<PathBuf> {
+    let excluded = excluded.and_then(|dir| fs::canonicalize(dir).ok());
+    env::split_paths(&env::var_os("PATH")?)
+        .filter(|dir| excluded.is_none() || fs::canonicalize(dir).ok() != excluded)
         .map(|dir| dir.join(name))
         .find(|candidate| {
             fs::metadata(candidate)
-                .map(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
-                .unwrap_or(false)
+                .is_ok_and(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
         })
 }
 

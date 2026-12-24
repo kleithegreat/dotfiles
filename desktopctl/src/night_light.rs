@@ -96,8 +96,7 @@ pub(crate) fn normalize_temperature(value: i32) -> crate::Result<i32> {
 }
 
 pub(crate) fn hyprsunset_process_state() -> HyprsunsetProcessState {
-    let processes = proc_util::find_processes("hyprsunset");
-    let Some(process) = processes.first() else {
+    let Some(process) = proc_util::find_processes("hyprsunset").next() else {
         return HyprsunsetProcessState {
             running: false,
             temperature: None,

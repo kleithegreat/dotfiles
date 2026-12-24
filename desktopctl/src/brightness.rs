@@ -125,10 +125,7 @@ pub(crate) fn ddc_snapshot() -> Result<serde_json::Value> {
 pub(crate) fn set_core(device: Option<&str>, percent: u16) -> Result<serde_json::Value> {
     let state = resolve_state(device)?;
     let fraction = (percent as f64 / 100.0).clamp(0.0, 1.0);
-    let mut raw = state.device.fraction_to_raw(fraction, state.max);
-    if matches!(state.device, BrightnessDevice::Backlight(_)) {
-        raw = raw.max(1);
-    }
+    let raw = state.device.fraction_to_raw(fraction, state.max);
 
     set_raw(&state.device, raw)?;
     Ok(serde_json::to_value(status_payload(&BrightnessState {
@@ -139,7 +136,6 @@ pub(crate) fn set_core(device: Option<&str>, percent: u16) -> Result<serde_json:
 
 pub(crate) fn step_core(device: Option<&str>, direction: f64) -> Result<serde_json::Value> {
     let state = resolve_state(device)?;
-    ensure_nonzero_max(state.max)?;
 
     let raw = stepped_raw(&state.device, state.current, state.max, direction);
 
@@ -158,7 +154,7 @@ fn stepped_raw(device: &BrightnessDevice, current: u64, max: u64, direction: f64
     if direction > 0.0 {
         raw.max((current + 1).min(max))
     } else if direction < 0.0 {
-        raw.min(current.saturating_sub(1))
+        raw.min(current.saturating_sub(1)).max(device.lowest_raw())
     } else {
         raw
     }
@@ -166,11 +162,7 @@ fn stepped_raw(device: &BrightnessDevice, current: u64, max: u64, direction: f64
 
 fn dim_target_raw(device: &BrightnessDevice, current: u64, max: u64) -> u64 {
     let target_perceived = (device.raw_to_fraction(current, max) * 0.3).clamp(0.0, 1.0);
-    let raw = device.fraction_to_raw(target_perceived, max);
-    match device {
-        BrightnessDevice::Backlight(_) => raw.max(1),
-        BrightnessDevice::Ddc { .. } => raw,
-    }
+    device.fraction_to_raw(target_perceived, max)
 }
 
 /// Save the current level and ramp down, checking `abort` between steps.
@@ -178,14 +170,13 @@ fn dim_target_raw(device: &BrightnessDevice, current: u64, max: u64) -> u64 {
 /// owns it and decides when to restore.
 pub(crate) fn dim_core(device: Option<&str>, abort: &AtomicBool) -> Result<SavedLevel> {
     let state = resolve_state(device)?;
-    ensure_nonzero_max(state.max)?;
     let saved = SavedLevel {
         device: state.device.clone(),
         raw: state.current,
     };
 
     let target = dim_target_raw(&state.device, state.current, state.max);
-    if state.current == 0 || target >= state.current {
+    if target >= state.current {
         return Ok(saved);
     }
 
@@ -361,7 +352,6 @@ fn status_payload_for_devices(devices: Vec<BrightnessDeviceStatus>) -> Brightnes
 }
 
 fn status_payload(state: &BrightnessState) -> Result<BrightnessDeviceStatus> {
-    ensure_nonzero_max(state.max)?;
     let device = state.device.to_string();
     let fraction = state.device.raw_to_fraction(state.current, state.max).clamp(0.0, 1.0);
     let (kind, label, connector) = match &state.device {
@@ -597,33 +587,30 @@ fn ensure_nonzero_max(max: u64) -> Result<()> {
     Ok(())
 }
 
-fn raw_to_perceived(raw: u64, max: u64) -> f64 {
-    (raw as f64 / max as f64).powf(1.0 / GAMMA)
-}
-
-fn perceived_to_raw(perceived: f64, max: u64) -> u64 {
-    let raw = (max as f64 * perceived.clamp(0.0, 1.0).powf(GAMMA)).floor();
-    raw.clamp(0.0, max as f64) as u64
-}
-
-fn fraction_to_raw(fraction: f64, max: u64) -> u64 {
-    let raw = (max as f64 * fraction.clamp(0.0, 1.0)).round();
-    raw.clamp(0.0, max as f64) as u64
-}
-
 impl BrightnessDevice {
-    fn raw_to_fraction(&self, raw: u64, max: u64) -> f64 {
+    /// Backlights are perceived on a gamma curve; DDC monitors apply their own.
+    fn gamma(&self) -> f64 {
         match self {
-            BrightnessDevice::Backlight(_) => raw_to_perceived(raw, max),
-            BrightnessDevice::Ddc { .. } => raw as f64 / max as f64,
+            BrightnessDevice::Backlight(_) => GAMMA,
+            BrightnessDevice::Ddc { .. } => 1.0,
         }
     }
 
-    fn fraction_to_raw(&self, fraction: f64, max: u64) -> u64 {
+    /// Raw 0 turns a laptop panel's light off; a DDC monitor stays lit.
+    fn lowest_raw(&self) -> u64 {
         match self {
-            BrightnessDevice::Backlight(_) => perceived_to_raw(fraction, max),
-            BrightnessDevice::Ddc { .. } => fraction_to_raw(fraction, max),
+            BrightnessDevice::Backlight(_) => 1,
+            BrightnessDevice::Ddc { .. } => 0,
         }
+    }
+
+    fn raw_to_fraction(&self, raw: u64, max: u64) -> f64 {
+        (raw as f64 / max as f64).powf(1.0 / self.gamma())
+    }
+
+    fn fraction_to_raw(&self, fraction: f64, max: u64) -> u64 {
+        let raw = (max as f64 * fraction.clamp(0.0, 1.0).powf(self.gamma())).round() as u64;
+        raw.clamp(self.lowest_raw(), max)
     }
 }
 
@@ -646,7 +633,6 @@ mod tests {
         let device = BrightnessDevice::Backlight("intel_backlight".to_owned());
         assert_eq!(stepped_raw(&device, 0, 100, 1.0), 1);
         assert_eq!(stepped_raw(&device, 100, 100, 1.0), 100);
-        assert_eq!(stepped_raw(&device, 0, 100, -1.0), 0);
         assert!(dim_target_raw(&device, 1, 100) >= 1);
         assert_eq!(dim_target_raw(&device, 100, 100), 7);
     }
@@ -736,5 +722,40 @@ Display 2
         assert!(ramp.first().is_some_and(|raw| *raw <= current));
         assert!(ramp.windows(2).all(|pair| pair[1] <= pair[0]));
         assert!(ramp.last().is_some_and(|raw| *raw <= target));
+    }
+
+    /// Every raw level of every small range, and of the ranges real panels use.
+    #[test]
+    fn every_level_round_trips_steps_and_dims_without_leaving_its_range() {
+        let backlight = BrightnessDevice::Backlight("panel".to_owned());
+        let ddc = BrightnessDevice::Ddc {
+            bus: None,
+            connector: None,
+            label: None,
+        };
+        for max in (1..=300).chain([512, 4095, 19_200]) {
+            for (device, floor) in [(&backlight, 1), (&ddc, 0)] {
+                for raw in floor..=max {
+                    let context = format!("{device} {raw}/{max}");
+                    let fraction = device.raw_to_fraction(raw, max);
+                    assert_eq!(device.fraction_to_raw(fraction, max), raw, "{context}");
+
+                    let up = stepped_raw(device, raw, max, 1.0);
+                    let down = stepped_raw(device, raw, max, -1.0);
+                    assert!(up <= max && (up > raw || raw == max), "{context} up {up}");
+                    assert!(
+                        down >= floor && (down < raw || raw == floor),
+                        "{context} down {down}"
+                    );
+
+                    let target = dim_target_raw(device, raw, max);
+                    if target < raw && raw % 7 == 0 {
+                        let ramp = dim_ramp_raw_values(device, raw, target, max);
+                        assert!(ramp.is_sorted_by(|a, b| a >= b), "{context} {ramp:?}");
+                        assert_eq!(ramp.last(), Some(&target), "{context}");
+                    }
+                }
+            }
+        }
     }
 }

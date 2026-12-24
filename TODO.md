@@ -61,11 +61,3 @@ Open issues and pending validations. Delete entries when resolved.
       `color.ini` into the store at build time, so the old `spicetify`
       target (runtime `spicetify update` against a mutable install) cannot
       come back as it was; it is in git history.
-
-## Queued challenges
-
-From [delusional prompts session](conversation://db32bda4-9432-421f-a6ce-54a77791b9f0)
-(prompt: *"your prompts should feel a little delusional: make this 100x faster / delete half the codebase without breaking anything / turn every bug we've ever fixed into a property test / find all implicit invariants, formally prove them or find counterexamples"*):
-
-- [ ] Find all implicit invariants across the repo and formally prove them or
-      produce counterexamples.

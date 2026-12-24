@@ -133,48 +133,24 @@ fn apply_selected(
     }
 
     if runtime {
-        let hooks: Vec<&Target> = applied_targets
-            .into_iter()
-            .filter(|target| target.on_apply.is_some())
-            .collect();
-        if hooks.len() == 1 {
-            let target = hooks[0];
-            if let Some(on_apply) = target.on_apply
-                && let Err(error) = on_apply(colors, state)
-            {
-                tracing::warn!(target: "desktopctl::theme", target_name = target.name, "hook failed: {error}");
-                report
-                    .warnings
-                    .push(format!("{}: hook: {error}", target.name));
-            }
-        } else if hooks.len() > 1 {
-            let results: Vec<Option<String>> = std::thread::scope(|scope| {
-                let handles: Vec<_> = hooks
-                    .iter()
-                    .map(|target| {
-                        scope.spawn(move || {
-                            let on_apply = target.on_apply.expect("filtered to Some");
-                            on_apply(colors, state).err().map(|error| {
-                                tracing::warn!(
-                                    target: "desktopctl::theme",
-                                    target_name = target.name,
-                                    "hook failed: {error}"
-                                );
-                                format!("{}: hook: {error}", target.name)
-                            })
-                        })
-                    })
-                    .collect();
-                handles
-                    .into_iter()
-                    .map(|handle| match handle.join() {
-                        Ok(warning) => warning,
-                        Err(_) => Some("hook thread panicked".to_owned()),
-                    })
-                    .collect()
-            });
-            report.warnings.extend(results.into_iter().flatten());
-        }
+        report.warnings = std::thread::scope(|scope| {
+            let hooks: Vec<_> = applied_targets
+                .iter()
+                .filter_map(|target| Some((target.name, target.on_apply?)))
+                .map(|(name, on_apply)| (name, scope.spawn(move || on_apply(colors, state))))
+                .collect();
+            hooks
+                .into_iter()
+                .filter_map(|(name, hook)| {
+                    let error = match hook.join() {
+                        Ok(result) => result.err()?.to_string(),
+                        Err(_) => "panicked".to_owned(),
+                    };
+                    tracing::warn!(target: "desktopctl::theme", target_name = name, "hook failed: {error}");
+                    Some(format!("{name}: hook: {error}"))
+                })
+                .collect()
+        });
     }
 
     report

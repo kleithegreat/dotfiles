@@ -656,7 +656,7 @@ impl ThemeState {
                 .into());
             }
         };
-        Ok(self.font_size + offset)
+        Ok(self.font_size.saturating_add(offset).max(1))
     }
 
     pub fn mono_font_size_for(&self, target_name: &str) -> crate::Result<f64> {
@@ -679,7 +679,7 @@ impl ThemeState {
         let default_metrics = crate::theme::font_metrics::MonoFontMetrics::default();
         let metrics = self.mono_font_metrics.as_ref().unwrap_or(&default_metrics);
         Ok(crate::theme::font_metrics::scale_font_size(
-            self.mono_font_size + offset,
+            self.mono_font_size.saturating_add(offset),
             metrics,
             unit,
         ))
@@ -783,5 +783,18 @@ mod seed_tests {
         assert!(super::validate_field(spec, Value::String("Bayer".to_owned()), false).is_err());
         assert!(super::validate_field(spec, Value::String("floyd".to_owned()), true).is_err());
         assert!(super::validate_field(spec, Value::Bool(true), true).is_err());
+    }
+
+    #[test]
+    fn no_accepted_size_and_offset_render_a_font_below_one() {
+        let _lock = crate::test_support::env_lock();
+        let _data = crate::test_support::scoped_data_dir();
+        let mut state = ThemeState::default_state().expect("seed");
+        for offset in [i64::MIN, -100, -state.font_size, 0, i64::MAX] {
+            state.gtk_font_size_offset = offset;
+            state.qt_mono_font_size_offset = offset;
+            assert!(state.font_size_for("gtk").expect("gtk") >= 1, "{offset}");
+            assert!(state.mono_font_size_for("qt").expect("qt") >= 1.0, "{offset}");
+        }
     }
 }

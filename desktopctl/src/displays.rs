@@ -500,4 +500,33 @@ mod tests {
             "DP-4"
         );
     }
+
+    #[test]
+    fn any_state_survives_the_generated_lua() {
+        const PIECES: &[&str] = &[
+            "\\", "\"", "\n", "\r", ",", " ", "=", "{", "}", "[\"", "\"] = {", "--", "primary = ", "é", "x",
+            "desc:",
+        ];
+        let mut rng = crate::test_support::Rng(2);
+        for _ in 0..20_000 {
+            let mut state = DisplayState {
+                primary: rng.text(PIECES, 6),
+                outputs: BTreeMap::new(),
+            };
+            for _ in 0..rng.below(4) {
+                state.outputs.insert(
+                    rng.text(PIECES, 6),
+                    OutputState {
+                        mode: rng.text(PIECES, 4),
+                        position: rng.text(PIECES, 4),
+                        scale: rng.below(400) as f64 / 100.0,
+                        vrr: rng.below(4) as i64,
+                        transform: rng.below(8) as i64,
+                        disabled: rng.below(2) == 1,
+                    },
+                );
+            }
+            assert_eq!(parse_state(&render_state(&state)), state);
+        }
+    }
 }

@@ -32,7 +32,7 @@ pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<Strin
         "fonts": {
             "family": state.mono_font,
             "systemFamily": state.system_font,
-            "size": state.font_size_for(TARGET.name)?.max(1),
+            "size": state.font_size_for(TARGET.name)?,
         },
     });
 

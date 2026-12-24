@@ -215,7 +215,10 @@ pub(crate) mod testsupport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::schema;
+    use crate::{
+        test_support::{ScopedEnvVar, env_lock, repo_root},
+        theme::{orchestrator::render_output, schema},
+    };
 
     #[test]
     fn every_target_declares_a_unique_name_in_alphabetical_order() {
@@ -228,6 +231,46 @@ mod tests {
                     "target '{}' references unknown state key '{key}'",
                     target.name
                 );
+            }
+        }
+    }
+    #[test]
+    fn every_target_renders_every_scheme_into_what_its_reader_parses() {
+        let _lock = env_lock();
+        let _data = ScopedEnvVar::set("DESKTOPCTL_DATA", repo_root().join("styling"));
+        let mut state = testsupport::dummy_state();
+        state.mono_font = r#"Kevin's "Odd" \ Mono"#.to_owned();
+        state.mono_font_metrics = Some(Default::default());
+
+        for scheme in testsupport::repo_schemes() {
+            let colors = testsupport::load_repo_colors(&scheme);
+            state.color_scheme = scheme.clone();
+            for target in TARGETS {
+                let (Assembly::Standalone { output, .. } | Assembly::Concat { output, .. }) =
+                    target.assembly
+                else {
+                    continue;
+                };
+                let label = format!("{} in {scheme}", target.name);
+                let text = render_output(target, &colors, &state)
+                    .unwrap_or_else(|error| panic!("{label}: {error}"))
+                    .expect("a target with an output renders one");
+                if output.ends_with(".json") {
+                    if let Err(error) = serde_json::from_str::<serde_json::Value>(&text) {
+                        panic!("{label}: {error}");
+                    }
+                } else if output.ends_with(".toml") {
+                    if let Err(error) = text.parse::<toml::Table>() {
+                        panic!("{label}: {error}");
+                    }
+                } else if target.name == "bat" {
+                    let name = text.strip_prefix("--theme=\"").and_then(|t| t.strip_suffix("\"\n"));
+                    assert!(name.is_some_and(|name| !name.contains('"')), "{label}: {text}");
+                }
+                for color in text.split('#').skip(1) {
+                    let digits = color.bytes().take_while(u8::is_ascii_hexdigit).count();
+                    assert!(matches!(digits, 0 | 6 | 8), "{label}: #{:.12}", color);
+                }
             }
         }
     }

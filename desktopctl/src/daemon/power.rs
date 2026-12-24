@@ -4,21 +4,18 @@ mod processes;
 use crate::daemon::{
     SnapshotSlot, SubsystemHealth, focus::DesktopResolver, monitors::SharedPanelHz, server::Events,
 };
-use futures_util::StreamExt;
 use rusqlite::{Connection, params};
 use std::{
     fs, io,
     path::{Path, PathBuf},
     str::FromStr,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tokio::{sync::watch, time::MissedTickBehavior};
 
 const PERIOD: Duration = Duration::from_secs(5);
 const SUMMARY_PERIOD: Duration = Duration::from_secs(60);
-const PRUNE_PERIOD: Duration = Duration::from_secs(3600);
-const UENERGY_DISCHARGING: u32 = 2;
 const RAPL_DOMAINS: [&str; 4] = ["psys", "package-0", "core", "uncore"];
 
 #[zbus::proxy(
@@ -96,19 +93,15 @@ impl Sources {
         })
     }
 
-    fn is_discharging(&self) -> io::Result<bool> {
-        Ok(read_trimmed(&self.battery.join("status"))? == "Discharging")
-    }
-
-    fn read(&self, prev_procs: Option<&processes::Snapshot>) -> io::Result<Option<Reading>> {
-        if !self.is_discharging()? {
+    /// `None` on mains power.
+    fn read(&self) -> io::Result<Option<Reading>> {
+        if read_trimmed(&self.battery.join("status"))? != "Discharging" {
             return Ok(None);
         }
         let current_ua: f64 = read_number(&self.battery.join("current_now"))?;
         let voltage_uv: f64 = read_number(&self.battery.join("voltage_now"))?;
         Ok(Some(Reading {
             boottime: boottime(),
-            discharging: true,
             battery_w: current_ua * voltage_uv / 1e12,
             charge_uah: read_number(&self.battery.join("charge_now"))?,
             energy: self.counters.each_ref().map(|counter| {
@@ -119,7 +112,7 @@ impl Sources {
                 })
             }),
             cpu: parse_cpu_times(&fs::read_to_string("/proc/stat")?),
-            processes: processes::snapshot(prev_procs),
+            processes: processes::snapshot(),
         }))
     }
 
@@ -167,14 +160,6 @@ pub async fn run(
         },
         None => None,
     };
-    let mut cached_profile = match &profiles {
-        Some(proxy) => proxy.active_profile().await.ok(),
-        None => None,
-    };
-    let mut profile_stream = match &profiles {
-        Some(proxy) => Some(proxy.receive_active_profile_changed().await),
-        None => None,
-    };
     let battery = sources
         .battery
         .file_name()
@@ -190,162 +175,74 @@ pub async fn run(
         },
         None => None,
     };
-    let mut state_stream = match &device {
-        Some(dev) => Some(dev.receive_state_changed().await),
-        None => None,
-    };
     let mut connection = init_db()?;
     let mut ticks = tokio::time::interval(PERIOD);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut summaries = tokio::time::interval(SUMMARY_PERIOD);
     summaries.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut last_prune = Instant::now() - PRUNE_PERIOD;
-    let mut discharging = tokio::task::block_in_place(|| sources.is_discharging()).unwrap_or(false);
     let mut previous: Option<Reading> = None;
     health.set_running("power sampler");
 
     loop {
-        let mut take_sample = false;
-        tokio::select! {
+        let outcome = tokio::select! {
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {
                     return Ok(());
                 }
-            }
-            profile_evt = async {
-                match profile_stream.as_mut() {
-                    Some(stream) => stream.next().await,
-                    None => std::future::pending().await,
-                }
-            } => {
-                match profile_evt {
-                    Some(change) => {
-                        if let Ok(val) = change.get().await {
-                            cached_profile = Some(val);
-                        }
-                    }
-                    None => profile_stream = None,
-                }
                 continue;
             }
-            state_evt = async {
-                match state_stream.as_mut() {
-                    Some(stream) => stream.next().await,
-                    None => std::future::pending().await,
-                }
-            } => {
-                match state_evt {
-                    Some(change) => {
-                        if let Ok(state) = change.get().await {
-                            let now_discharging = state == UENERGY_DISCHARGING;
-                            if now_discharging != discharging {
-                                discharging = now_discharging;
-                                if discharging {
-                                    ticks.reset();
-                                    take_sample = true;
-                                } else {
-                                    previous = None;
-                                }
-                            }
-                        }
-                    }
-                    None => state_stream = None,
-                }
-                if !take_sample {
-                    continue;
-                }
-            }
             _ = summaries.tick() => {
-                if !discharging && state_stream.is_none() {
-                    discharging = tokio::task::block_in_place(|| sources.is_discharging()).unwrap_or(false);
-                    if discharging {
-                        ticks.reset();
-                    }
-                }
                 let points = match &device {
                     Some(device) => history::charge_points(device).await,
                     None => Vec::new(),
                 };
-                let now = chrono::Utc::now().timestamp();
-                if last_prune.elapsed() >= PRUNE_PERIOD {
-                    if let Err(error) = tokio::task::block_in_place(|| prune_old_samples(&mut connection, now)) {
-                        tracing::warn!(error = %error, "power retention prune failed");
-                    } else {
-                        last_prune = Instant::now();
+                tokio::task::block_in_place(|| -> crate::Result<()> {
+                    let now = chrono::Utc::now().timestamp();
+                    prune_old_samples(&mut connection, now)?;
+                    let summary = history::summary(&connection, &resolver, &points, now)?;
+                    let summary = serde_json::to_value(summary)?;
+                    if history.latest().as_ref() != Some(&summary) {
+                        history.store(summary.clone());
+                        events.publish("power.changed", summary);
                     }
-                }
-                match tokio::task::block_in_place(|| history::summary(&connection, &resolver, &points, now))
-                    .and_then(|summary| Ok(serde_json::to_value(summary)?))
-                {
-                    Ok(summary) => {
-                        if history.latest().as_ref() != Some(&summary) {
-                            history.store(summary.clone());
-                            events.publish("power.changed", summary);
-                        }
-                        health.set_running("power sampler");
-                    }
-                    Err(error) => {
-                        tracing::warn!(error = %error, "power summary failed");
-                        health.set_degraded("power sampler", error.to_string());
-                    }
-                }
-                continue;
+                    Ok(())
+                })
             }
-            _ = ticks.tick(), if discharging => {
-                take_sample = true;
-            }
-        }
-
-        if !take_sample {
-            continue;
-        }
-
-        let prev_procs = previous.as_ref().map(|prev| &prev.processes);
-        let current_result = tokio::task::block_in_place(|| sources.read(prev_procs));
-        let current = match current_result {
-            Ok(Some(reading)) => {
-                discharging = true;
-                reading
-            }
-            Ok(None) => {
-                discharging = false;
-                previous = None;
-                continue;
-            }
-            Err(error) => {
-                tracing::warn!(error = %error, "power reading failed");
-                health.set_degraded("power sampler", error.to_string());
-                previous = None;
-                continue;
-            }
-        };
-        let sample = previous
-            .as_ref()
-            .and_then(|prev| Sample::between(prev, &current));
-        let profile = if sample.is_some() {
-            cached_profile.clone()
-        } else {
-            None
-        };
-        let hz = panel_hz.lock().ok().and_then(|value| *value);
-        tokio::task::block_in_place(|| -> crate::Result<()> {
-            if let (Some(previous), Some(sample)) = (&previous, sample) {
-                let shares = processes::attribute(&previous.processes, &current.processes, &sample);
-                let tags = Tags {
-                    profile,
-                    app_class: attributed_class
-                        .lock()
-                        .map(|class| class.clone())
-                        .unwrap_or_default(),
-                    panel_hz: hz,
-                    backlight: sources.backlight(),
+            _ = ticks.tick() => {
+                let profile = match &profiles {
+                    Some(proxy) => proxy.active_profile().await.ok(),
+                    None => None,
                 };
-                insert(&mut connection, &sample, &tags, &shares)?;
+                tokio::task::block_in_place(|| -> crate::Result<()> {
+                    let before = previous.take();
+                    previous = sources.read()?;
+                    if let (Some(before), Some(current)) = (&before, &previous)
+                        && let Some(sample) = Sample::between(before, current)
+                    {
+                        let shares =
+                            processes::attribute(&before.processes, &current.processes, &sample);
+                        let tags = Tags {
+                            profile,
+                            app_class: attributed_class
+                                .lock()
+                                .map(|class| class.clone())
+                                .unwrap_or_default(),
+                            panel_hz: panel_hz.lock().ok().and_then(|value| *value),
+                            backlight: sources.backlight(),
+                        };
+                        insert(&mut connection, &sample, &tags, &shares)?;
+                    }
+                    Ok(())
+                })
             }
-            previous = Some(current);
-            health.set_running("power sampler");
-            Ok(())
-        })?;
+        };
+        match outcome {
+            Ok(()) => health.set_running("power sampler"),
+            Err(error) => {
+                tracing::warn!(%error, "power sampler failed");
+                health.set_degraded("power sampler", error.to_string());
+            }
+        }
     }
 }
 
@@ -440,7 +337,6 @@ fn insert(
 
 struct Reading {
     boottime: Duration,
-    discharging: bool,
     battery_w: f64,
     charge_uah: i64,
     energy: [Option<Energy>; 4],
@@ -479,9 +375,6 @@ struct Tags {
 
 impl Sample {
     fn between(previous: &Reading, current: &Reading) -> Option<Self> {
-        if !(previous.discharging && current.discharging) {
-            return None;
-        }
         let seconds = current
             .boottime
             .checked_sub(previous.boottime)?
@@ -579,10 +472,9 @@ fn read_number<T: FromStr>(path: &Path) -> io::Result<T> {
 mod tests {
     use super::*;
 
-    fn reading(seconds: u64, discharging: bool, uj: u64, busy: u64, total: u64) -> Reading {
+    fn reading(seconds: u64, uj: u64, busy: u64, total: u64) -> Reading {
         Reading {
             boottime: Duration::from_secs(seconds),
-            discharging,
             battery_w: 20.0,
             charge_uah: 1_000_000,
             energy: [
@@ -600,35 +492,18 @@ mod tests {
     }
 
     #[test]
-    fn sample_between_averages_valid_intervals_and_drops_ac_or_suspend() {
+    fn sample_between_averages_an_interval_and_drops_one_that_spans_a_suspend() {
         let sample = Sample::between(
-            &reading(100, true, 0, 100, 1_000),
-            &reading(105, true, 100_000_000, 150, 1_200),
+            &reading(100, 0, 100, 1_000),
+            &reading(105, 100_000_000, 150, 1_200),
         )
         .expect("sample");
         assert_eq!(sample.seconds, 5.0);
         assert_eq!(sample.watts, [Some(20.0), None, None, None]);
         assert_eq!(sample.cpu_busy, Some(0.25));
 
-        for (prev, curr, label) in [
-            (
-                reading(0, false, 0, 0, 1),
-                reading(5, true, 1, 1, 2),
-                "ac->dc",
-            ),
-            (
-                reading(0, true, 0, 0, 1),
-                reading(5, false, 1, 1, 2),
-                "dc->ac",
-            ),
-            (
-                reading(0, true, 0, 0, 1),
-                reading(600, true, 1, 1, 2),
-                "suspend gap",
-            ),
-        ] {
-            assert!(Sample::between(&prev, &curr).is_none(), "{label}");
-        }
+        // A gap this long spanned a suspend.
+        assert!(Sample::between(&reading(0, 0, 0, 1), &reading(600, 1, 1, 2)).is_none());
     }
 
     #[test]

@@ -955,4 +955,49 @@ mod tests {
             local_datetime(next_date, DARK_OFF_HOUR, 0, 0)
         );
     }
+
+    /// Up to the polar circles, where a day can hold no sunrise at all.
+    #[test]
+    fn days_and_nights_alternate_at_every_latitude_with_both() {
+        let first = NaiveDate::from_ymd_opt(2024, 1, 1).expect("date");
+        let mut failures = Vec::new();
+        for latitude in -65..=65 {
+            for longitude in (-180..=180).step_by(45) {
+                let mut previous_sunset = None;
+                for date in first.iter_days().take(731) {
+                    let DaySun::Normal { sunrise, sunset } =
+                        sun_times(f64::from(latitude), f64::from(longitude), date)
+                    else {
+                        failures.push(format!("{latitude},{longitude} {date}: polar"));
+                        continue;
+                    };
+                    if sunrise >= sunset || previous_sunset.is_some_and(|before| before >= sunrise) {
+                        failures.push(format!(
+                            "{latitude},{longitude} {date}: {previous_sunset:?} {sunrise} {sunset}"
+                        ));
+                    }
+                    previous_sunset = Some(sunset);
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}: {:#?}", failures.len(), &failures[..failures.len().min(6)]);
+    }
+
+    #[test]
+    fn the_next_event_is_ahead_and_the_dark_window_began_behind() {
+        let start = Local.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).earliest().expect("local time");
+        let location = Coordinates {
+            latitude: DEFAULT_LATITUDE,
+            longitude: DEFAULT_LONGITUDE,
+        };
+        for quarter_hours in 0..366 * 96 {
+            let now = start + Duration::minutes(15 * quarter_hours);
+            let status = status_for_now(now, location);
+            let next = next_event(&status);
+            assert!(next > now && next - now <= Duration::hours(24), "{now}");
+            let opened = dark_window_start(now);
+            assert!(opened <= now && now - opened <= Duration::hours(18), "{now}");
+            assert_eq!(in_dark_window(opened), in_dark_window(now), "{now}");
+        }
+    }
 }

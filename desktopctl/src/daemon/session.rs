@@ -8,16 +8,17 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use std::{
     mem,
-    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
     sync::{broadcast, watch},
-    time::{Instant, MissedTickBehavior, Sleep},
+    time::{Instant, MissedTickBehavior},
 };
 
-const DEBOUNCE_DELAY: Duration = Duration::from_millis(500);
+/// A change is recorded this long after it, however many more follow: titles
+/// that animate would put off a look that waited for quiet.
+const RECORD_DELAY: Duration = Duration::from_secs(1);
 const TERMINAL_POLL_PERIOD: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
@@ -77,50 +78,34 @@ pub async fn run(
     health: SubsystemHealth,
 ) -> crate::Result<()> {
     let mut written: Option<session::Recording> = None;
-    let mut terminal_ticks = tokio::time::interval_at(
-        Instant::now() + TERMINAL_POLL_PERIOD,
-        TERMINAL_POLL_PERIOD,
-    );
-    terminal_ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut debounce: Option<Pin<Box<Sleep>>> = Some(Box::pin(tokio::time::sleep(DEBOUNCE_DELAY)));
+    let mut looks = tokio::time::interval_at(Instant::now() + RECORD_DELAY, TERMINAL_POLL_PERIOD);
+    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut changed = true;
     health.set_running("session recorder");
 
     loop {
+        // What runs inside a terminal changes without a Hyprland event.
         let has_terminals = written.as_ref().is_some_and(session::Recording::has_per_window);
-        let should_record = tokio::select! {
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
+        tokio::select! {
+            stopping = shutdown.changed() => {
+                if stopping.is_err() || *shutdown.borrow() {
                     return Ok(());
                 }
-                false
+                continue;
             }
-            event = hypr_rx.recv() => match event {
-                Ok(HyprEvent::Connected) | Err(broadcast::error::RecvError::Lagged(_)) => {
-                    debounce = Some(Box::pin(tokio::time::sleep(DEBOUNCE_DELAY)));
-                    false
+            event = hypr_rx.recv() => {
+                let relevant = match event {
+                    Ok(HyprEvent::Line(line)) => is_session_event(&line),
+                    Ok(HyprEvent::Connected) | Err(broadcast::error::RecvError::Lagged(_)) => true,
+                    Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                };
+                if relevant && !changed {
+                    changed = true;
+                    looks.reset_after(RECORD_DELAY);
                 }
-                Ok(HyprEvent::Line(line)) => {
-                    if is_session_event(&line) {
-                        debounce = Some(Box::pin(tokio::time::sleep(DEBOUNCE_DELAY)));
-                    }
-                    false
-                }
-                Err(broadcast::error::RecvError::Closed) => return Ok(()),
-            },
-            () = async {
-                match debounce.as_mut() {
-                    Some(sleep) => sleep.await,
-                    None => std::future::pending().await,
-                }
-            } => {
-                debounce = None;
-                true
+                continue;
             }
-            _ = terminal_ticks.tick(), if has_terminals && debounce.is_none() => true,
-        };
-
-        if !should_record {
-            continue;
+            _ = looks.tick(), if changed || has_terminals => changed = false,
         }
 
         let halted = Arc::clone(&halted);
@@ -143,12 +128,9 @@ pub async fn run(
 }
 
 fn is_session_event(line: &str) -> bool {
-    line.starts_with("openwindow>>")
-        || line.starts_with("closewindow>>")
-        || line.starts_with("movewindow>>")
-        || line.starts_with("movewindowv2>>")
-        || line.starts_with("windowtitle>>")
-        || line.starts_with("windowtitlev2>>")
+    ["openwindow>>", "closewindow>>", "movewindow>>", "windowtitle>>"]
+        .iter()
+        .any(|event| line.starts_with(event))
 }
 
 #[zbus::proxy(

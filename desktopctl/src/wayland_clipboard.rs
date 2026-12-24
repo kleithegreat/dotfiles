@@ -3,6 +3,7 @@ use crate::{
     bridge::{self, BRIDGE_TIMEOUT, BridgeRequest, ClipboardListResponse, ClipboardReadResponse},
     paths,
 };
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use std::{
     collections::{HashMap, VecDeque},
     env,
@@ -19,7 +20,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
 };
 
 const WAYLAND_DISPLAY_ID: u32 = 1;
@@ -203,7 +203,7 @@ impl ConnWriter {
         fd: Option<BorrowedFd<'_>>,
     ) -> io::Result<()> {
         let total_len = 8 + payload.len();
-        debug_assert!(total_len % 4 == 0 && total_len <= u16::MAX as usize);
+        debug_assert!(total_len.is_multiple_of(4) && total_len <= u16::MAX as usize);
 
         let mut frame = Vec::with_capacity(total_len);
         frame.extend_from_slice(&object_id.to_ne_bytes());
@@ -329,7 +329,7 @@ fn handle_client(stream: UnixStream, bridge_socket: Arc<PathBuf>) -> io::Result<
             let total_len = (size_op >> 16) as usize;
             let opcode = (size_op & 0xffff) as u16;
 
-            if total_len < 8 || total_len % 4 != 0 || total_len > MAX_MESSAGE_BYTES {
+            if total_len < 8 || !total_len.is_multiple_of(4) || total_len > MAX_MESSAGE_BYTES {
                 let _ = state.writer.send_error(
                     WAYLAND_DISPLAY_ID,
                     1,
@@ -676,9 +676,8 @@ fn advertise_one_selection(
 
 fn serve_offer_receive(bridge_socket: &Path, mime: String, primary: bool, fd: OwnedFd) {
     let request = BridgeRequest::ClipboardRead {
-        mime: Some(mime),
+        mime,
         primary,
-        no_newline: true,
     };
     let Ok(resp) =
         bridge::send_bridge::<ClipboardReadResponse>(bridge_socket, &request, BRIDGE_TIMEOUT)
@@ -688,11 +687,24 @@ fn serve_offer_receive(bridge_socket: &Path, mime: String, primary: bool, fd: Ow
     if !resp.found {
         return;
     }
-    let Ok(bytes) = bridge::base64_decode(&resp.data_b64) else {
+    let Ok(bytes) = BASE64.decode(&resp.data_b64) else {
         return;
     };
     let mut file = fs::File::from(fd);
     let _ = file.write_all(&bytes);
+}
+
+fn clear_clipboard(bridge_socket: &Path, primary: bool) {
+    let _ = bridge::send_bridge::<serde_json::Value>(
+        bridge_socket,
+        &BridgeRequest::ClipboardWrite {
+            mime: None,
+            primary,
+            clear: true,
+            data_b64: String::new(),
+        },
+        BRIDGE_TIMEOUT,
+    );
 }
 
 fn handle_set_selection(
@@ -702,16 +714,7 @@ fn handle_set_selection(
     primary: bool,
 ) -> io::Result<()> {
     if source_id == 0 {
-        let _ = bridge::send_bridge::<serde_json::Value>(
-            &state.bridge_socket,
-            &BridgeRequest::ClipboardWrite {
-                mime: None,
-                primary,
-                clear: true,
-                data_b64: String::new(),
-            },
-            BRIDGE_TIMEOUT,
-        );
+        clear_clipboard(&state.bridge_socket, primary);
         return Ok(());
     }
 
@@ -741,16 +744,7 @@ fn handle_set_selection(
     };
 
     let Some(mime) = pick_preferred_mime(&mimes) else {
-        let _ = bridge::send_bridge::<serde_json::Value>(
-            &state.bridge_socket,
-            &BridgeRequest::ClipboardWrite {
-                mime: None,
-                primary,
-                clear: true,
-                data_b64: String::new(),
-            },
-            BRIDGE_TIMEOUT,
-        );
+        clear_clipboard(&state.bridge_socket, primary);
         let _ = state
             .writer
             .send_msg(source_id, SOURCE_EVT_CANCELLED, &[], None);
@@ -795,7 +789,7 @@ fn serve_source_upload(
                 mime: Some(mime),
                 primary,
                 clear: false,
-                data_b64: bridge::base64_encode(&bytes),
+                data_b64: BASE64.encode(&bytes),
             },
             BRIDGE_TIMEOUT,
         );
@@ -1012,7 +1006,9 @@ mod tests {
     use super::*;
     use crate::test_support::TempDir;
     use std::io::{BufRead, BufReader};
-    use std::process::Command;
+    use std::{process::Command, time::Duration};
+
+    type SharedClipboard = Arc<Mutex<(Option<String>, Vec<u8>, bool)>>;
 
     fn write_wire_msg(stream: &UnixStream, object_id: u32, opcode: u16, payload: &[u8]) {
         let total_len = 8 + payload.len();
@@ -1051,7 +1047,7 @@ mod tests {
         bridge_sock: &Path,
         initial_mime: &str,
         initial_bytes: Vec<u8>,
-    ) -> (Arc<AtomicBool>, Arc<Mutex<(Option<String>, Vec<u8>, bool)>>, thread::JoinHandle<()>) {
+    ) -> (Arc<AtomicBool>, SharedClipboard, thread::JoinHandle<()>) {
         let stop = Arc::new(AtomicBool::new(false));
         let state = Arc::new(Mutex::new((
             Some(initial_mime.to_owned()),
@@ -1091,7 +1087,7 @@ mod tests {
                                         "ok": true,
                                         "data": {
                                             "found": true,
-                                            "data_b64": bridge::base64_encode(&guard.1),
+                                            "data_b64": BASE64.encode(&guard.1),
                                         }
                                     })
                                 } else {
@@ -1115,7 +1111,7 @@ mod tests {
                                     guard.2 = true;
                                 } else {
                                     guard.0 = mime;
-                                    guard.1 = bridge::base64_decode(&data_b64).expect("base64");
+                                    guard.1 = BASE64.decode(&data_b64).expect("base64");
                                     guard.2 = false;
                                 }
                                 serde_json::json!({ "ok": true, "data": {} })
@@ -1384,5 +1380,21 @@ mod tests {
         stop_bridge.store(true, Ordering::SeqCst);
         wl_handle.join().unwrap();
         bridge_handle.join().unwrap();
+    }
+
+    #[test]
+    fn strings_of_every_length_stay_word_aligned_and_read_back() {
+        for len in 0..=64 {
+            let text = "é".repeat(len / 2) + &"x".repeat(len % 2);
+            let mut wire = Vec::new();
+            push_string(&mut wire, &text);
+            assert_eq!(wire.len() % 4, 0);
+            let mut reader = WireReader::new(&wire);
+            assert_eq!(reader.read_string().expect("string"), text);
+            reader.finish().expect("no trailing bytes");
+            for cut in 0..wire.len() {
+                assert!(WireReader::new(&wire[..cut]).read_string().is_err());
+            }
+        }
     }
 }

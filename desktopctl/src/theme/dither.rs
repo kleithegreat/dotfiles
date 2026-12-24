@@ -2,7 +2,8 @@ use crate::theme::{
     color::{linear_to_srgb, parse_hex, rgb_to_oklab, srgb_to_linear},
     schema::{ColorScheme, WallpaperDither},
 };
-use image::{DynamicImage, Rgb, RgbImage};
+use image::{DynamicImage, RgbImage};
+use std::{sync::Mutex, thread};
 
 const BAYER_8X8: [[u8; 8]; 8] = [
     [0, 32, 8, 40, 2, 34, 10, 42],
@@ -129,12 +130,34 @@ fn pick_bayer_palette_rgb(
     if alpha > threshold { b.rgb } else { a.rgb }
 }
 
-fn fill_block(out: &mut RgbImage, x0: u32, y0: u32, x1: u32, y1: u32, rgb: [u8; 3]) {
-    let pixel = Rgb(rgb);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            out.put_pixel(x, y, pixel);
+/// Paints each band of `cell` pixel rows with `paint(cell_row, band)`, on every core.
+fn paint_bands(out: &mut RgbImage, cell: u32, paint: impl Fn(u32, &mut Band) + Sync) {
+    let width = out.width() as usize;
+    let bands = Mutex::new((0..).zip(out.chunks_mut(width * 3 * cell as usize)));
+    let next = || bands.lock().ok()?.next();
+    let workers = thread::available_parallelism().map_or(1, usize::from);
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some((row, pixels)) = next() {
+                    let top = (row * cell) as usize;
+                    paint(row, &mut Band { pixels, width, top });
+                }
+            });
         }
+    });
+}
+
+struct Band<'a> {
+    pixels: &'a mut [u8],
+    width: usize,
+    top: usize,
+}
+
+impl Band<'_> {
+    fn put(&mut self, x: u32, y: u32, rgb: [u8; 3]) {
+        let offset = ((y as usize - self.top) * self.width + x as usize) * 3;
+        self.pixels[offset..offset + 3].copy_from_slice(&rgb);
     }
 }
 
@@ -148,9 +171,8 @@ fn apply_bayer(src: &RgbImage, colors: Option<&ColorScheme>) -> RgbImage {
     let cell = (width / 480).max(1);
     let palette = colors.map(scheme_palette);
     let cells_x = width.div_ceil(cell);
-    let cells_y = height.div_ceil(cell);
 
-    for cy in 0..cells_y {
+    paint_bands(&mut out, cell, |cy, band| {
         let y0 = cy * cell;
         let y1 = (y0 + cell).min(height);
         for cx in 0..cells_x {
@@ -181,9 +203,13 @@ fn apply_bayer(src: &RgbImage, colors: Option<&ColorScheme>) -> RgbImage {
                 }
             };
 
-            fill_block(&mut out, x0, y0, x1, y1, chosen);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    band.put(x, y, chosen);
+                }
+            }
         }
-    }
+    });
 
     out
 }
@@ -215,9 +241,8 @@ fn apply_halftone(src: &RgbImage, colors: Option<&ColorScheme>) -> RgbImage {
     let bg_lin = bg_rgb.map(srgb_to_linear);
     let max_r = 0.49 * pitch as f64;
     let cells_x = width.div_ceil(pitch);
-    let cells_y = height.div_ceil(pitch);
 
-    for cy in 0..cells_y {
+    paint_bands(&mut out, pitch, |cy, band| {
         let y0 = cy * pitch;
         let y1 = (y0 + pitch).min(height);
         let center_y = (cy as f64 + 0.5) * pitch as f64;
@@ -262,22 +287,30 @@ fn apply_halftone(src: &RgbImage, colors: Option<&ColorScheme>) -> RgbImage {
                 )
             };
 
+            let blend = |coverage: f64| {
+                std::array::from_fn(|channel| {
+                    let bg = bg_lin[channel];
+                    linear_to_srgb(bg + (dot_lin[channel] - bg) * coverage)
+                })
+            };
+            let dot = blend(1.0);
             for y in y0..y1 {
                 let dy = (y as f64 + 0.5) - center_y;
                 for x in x0..x1 {
                     let dx = (x as f64 + 0.5) - center_x;
-                    let dist = dx.hypot(dy);
-                    let coverage = (r - dist + 0.5).clamp(0.0, 1.0);
-                    let blended = [
-                        linear_to_srgb(bg_lin[0] + (dot_lin[0] - bg_lin[0]) * coverage),
-                        linear_to_srgb(bg_lin[1] + (dot_lin[1] - bg_lin[1]) * coverage),
-                        linear_to_srgb(bg_lin[2] + (dot_lin[2] - bg_lin[2]) * coverage),
-                    ];
-                    out.put_pixel(x, y, Rgb(blended));
+                    let coverage = r - (dx * dx + dy * dy).sqrt() + 0.5;
+                    let pixel = if coverage >= 1.0 {
+                        dot
+                    } else if coverage > 0.0 {
+                        blend(coverage)
+                    } else {
+                        bg_rgb
+                    };
+                    band.put(x, y, pixel);
                 }
             }
         }
-    }
+    });
 
     out
 }
@@ -285,6 +318,7 @@ fn apply_halftone(src: &RgbImage, colors: Option<&ColorScheme>) -> RgbImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::Rgb;
     use crate::theme::targets::testsupport::load_repo_colors;
     use std::collections::HashSet;
 

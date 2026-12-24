@@ -1,14 +1,13 @@
 use super::{file_fingerprint, write_png};
 use crate::paths;
 use image::ImageReader;
-use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
 use image::imageops::FilterType;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 const PREVIEW_MAX_WIDTH: u32 = 640;
 const PREVIEW_MAX_HEIGHT: u32 = 400;
@@ -46,90 +45,19 @@ pub(crate) fn list_wallpapers(directory: &Path) -> crate::Result<Vec<WallpaperEn
             .then_with(|| left.file_name().cmp(&right.file_name()))
     });
 
-    let mut items: Vec<WallpaperEntry> = Vec::with_capacity(files.len());
-    let mut missing = Vec::new();
-    for path in files {
-        let name = path
-            .file_name()
-            .and_then(OsStr::to_str)
-            .unwrap_or_default()
-            .to_owned();
-        let preview_path = match preview_path(&path) {
-            Ok(preview_path) if preview_path.is_file() => Some(preview_path),
-            Ok(preview_path) => {
-                missing.push((items.len(), preview_path));
-                None
-            }
-            Err(error) => {
-                eprintln!(
-                    "warning: failed to compute wallpaper preview path for {}: {error}",
-                    path.display()
-                );
-                None
-            }
-        };
-
-        items.push(WallpaperEntry {
-            name,
+    let mut items: Vec<WallpaperEntry> = files
+        .into_iter()
+        .map(|path| WallpaperEntry {
+            name: path
+                .file_name()
+                .and_then(OsStr::to_str)
+                .unwrap_or_default()
+                .to_owned(),
+            preview_path: preview_path(&path).ok(),
             path,
-            preview_path,
-        });
-    }
-
-    if missing.len() == 1 {
-        let (idx, target) = missing.pop().expect("len == 1");
-        match generate_preview(&items[idx].path, &target) {
-            Ok(()) => items[idx].preview_path = Some(target),
-            Err(error) => eprintln!(
-                "warning: failed to generate wallpaper preview for {}: {error}",
-                items[idx].path.display()
-            ),
-        }
-    } else if missing.len() > 1 {
-        let jobs: Vec<(usize, PathBuf, PathBuf)> = missing
-            .into_iter()
-            .map(|(idx, target)| (idx, items[idx].path.clone(), target))
-            .collect();
-        let workers = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-            .min(8)
-            .min(jobs.len());
-        let cursor = AtomicUsize::new(0);
-        let results: Vec<std::sync::Mutex<Option<PathBuf>>> =
-            (0..jobs.len()).map(|_| std::sync::Mutex::new(None)).collect();
-
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| {
-                    loop {
-                        let job_idx = cursor.fetch_add(1, Ordering::Relaxed);
-                        let Some((_, source, target)) = jobs.get(job_idx) else {
-                            break;
-                        };
-                        match generate_preview(source, target) {
-                            Ok(()) => {
-                                if let Ok(mut slot) = results[job_idx].lock() {
-                                    *slot = Some(target.clone());
-                                }
-                            }
-                            Err(error) => eprintln!(
-                                "warning: failed to generate wallpaper preview for {}: {error}",
-                                source.display()
-                            ),
-                        }
-                    }
-                });
-            }
-        });
-
-        for ((item_idx, _, _), slot) in jobs.into_iter().zip(results) {
-            if let Ok(mut guard) = slot.lock() {
-                items[item_idx].preview_path = guard.take();
-            }
-        }
-    }
-
+        })
+        .collect();
+    generate_missing_previews(&mut items);
     evict_stale_previews(&items);
 
     Ok(items)
@@ -157,15 +85,41 @@ fn evict_stale_previews(entries: &[WallpaperEntry]) {
     }
 }
 
+fn generate_missing_previews(items: &mut [WallpaperEntry]) {
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+    let missing = Mutex::new(items.iter_mut().filter(|item| {
+        item.preview_path
+            .as_ref()
+            .is_some_and(|preview| !preview.is_file())
+    }));
+    let next = || missing.lock().ok()?.next();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some(item) = next() {
+                    let generated = item
+                        .preview_path
+                        .as_ref()
+                        .map(|preview| generate_preview(&item.path, preview));
+                    if let Some(Err(error)) = generated {
+                        eprintln!(
+                            "warning: failed to generate wallpaper preview for {}: {error}",
+                            item.path.display()
+                        );
+                        item.preview_path = None;
+                    }
+                }
+            });
+        }
+    });
+}
+
 fn generate_preview(source: &Path, preview_path: &Path) -> crate::Result<()> {
     let image = ImageReader::open(source)?.decode()?;
-    let preview = image.resize(PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT, FilterType::Triangle);
-    write_png(preview_path, |out| {
-        let encoder =
-            PngEncoder::new_with_quality(out, CompressionType::Fast, PngFilterType::Sub);
-        preview.write_with_encoder(encoder)
-    })?;
-    Ok(())
+    write_png(
+        preview_path,
+        &image.resize(PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT, FilterType::Triangle),
+    )
 }
 
 fn preview_path(source: &Path) -> crate::Result<PathBuf> {

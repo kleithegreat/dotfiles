@@ -1,17 +1,22 @@
 use crate::{
-    Result, hypr,
+    Result,
+    cmd::find_command_outside,
+    hypr,
     ipc::{self, ResponseEnvelope},
     paths, proc_util,
 };
 use clap::Subcommand;
+use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{HashMap, HashSet},
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     io::{self, BufRead, BufReader, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
     os::unix::{
-        fs::PermissionsExt,
+        ffi::OsStringExt,
         net::UnixStream,
         process::ExitStatusExt,
     },
@@ -83,12 +88,9 @@ pub(crate) enum BridgeRequest {
     },
     #[serde(rename = "clipboard.read")]
     ClipboardRead {
-        #[serde(default)]
-        mime: Option<String>,
+        mime: String,
         #[serde(default)]
         primary: bool,
-        #[serde(default)]
-        no_newline: bool,
     },
     #[serde(rename = "clipboard.write")]
     ClipboardWrite {
@@ -299,7 +301,7 @@ fn scp_paths_to_remote(cm: &Path, remote_cwd: &str, paths: &[PathBuf]) -> Result
 fn upload_local_paths(cm: &Path, remote_cwd: &str, paths: &[PathBuf]) -> Result<()> {
     let uploaded = scp_paths_to_remote(cm, remote_cwd, paths)?;
     if !uploaded.is_empty() {
-        copy_local_clipboard_text(&uploaded.join("\n"))?;
+        wl_copy(&[], uploaded.join("\n").as_bytes())?;
     }
     Ok(())
 }
@@ -326,9 +328,10 @@ fn resolve_drop_path(pid: i64, path: &Path) -> Result<String> {
 }
 
 fn upload_from_clipboard(cm: &Path, remote_cwd: &str) -> Result<()> {
-    let types = local_wl_paste_list_types()?;
-    if types.iter().any(|mime| mime == "text/uri-list") {
-        let raw = local_wl_paste_bytes("text/uri-list")?;
+    let types = wl_paste_types(false)?;
+    if types.iter().any(|mime| mime == "text/uri-list")
+        && let Some(raw) = wl_paste("text/uri-list", false)?
+    {
         let text = String::from_utf8_lossy(&raw);
         let paths = parse_file_uri_list(&text);
         if !paths.is_empty() {
@@ -339,8 +342,9 @@ fn upload_from_clipboard(cm: &Path, remote_cwd: &str) -> Result<()> {
     let image_mime = ["image/png", "image/jpeg", "image/webp"]
         .into_iter()
         .find(|candidate| types.iter().any(|t| t == candidate));
-    if let Some(mime) = image_mime {
-        let bytes = local_wl_paste_bytes(mime)?;
+    if let Some(mime) = image_mime
+        && let Some(bytes) = wl_paste(mime, false)?
+    {
         let ext = match mime {
             "image/jpeg" => "jpg",
             "image/webp" => "webp",
@@ -356,7 +360,7 @@ fn upload_from_clipboard(cm: &Path, remote_cwd: &str) -> Result<()> {
         let result = run_scp(cm, std::slice::from_ref(&temp_path), &format!("_:{remote_path}"));
         let _ = fs::remove_file(&temp_path);
         result?;
-        copy_local_clipboard_text(&remote_path)?;
+        wl_copy(&[], remote_path.as_bytes())?;
         return Ok(());
     }
 
@@ -376,8 +380,11 @@ fn run_scp(cm: &Path, local_paths: &[PathBuf], remote_target: &str) -> Result<()
     Err(crate::cmd::command_error("scp", &output).into())
 }
 
-fn local_wl_paste_list_types() -> Result<Vec<String>> {
-    let output = Command::new("wl-paste").arg("--list-types").output()?;
+pub(crate) fn wl_paste_types(primary: bool) -> Result<Vec<String>> {
+    let output = Command::new("wl-paste")
+        .arg("--list-types")
+        .args(primary.then_some("--primary"))
+        .output()?;
     if !output.status.success() {
         return Ok(Vec::new());
     }
@@ -389,17 +396,19 @@ fn local_wl_paste_list_types() -> Result<Vec<String>> {
         .collect())
 }
 
-fn local_wl_paste_bytes(mime: &str) -> Result<Vec<u8>> {
-    let output = Command::new("wl-paste").args(["--type", mime]).output()?;
-    if !output.status.success() {
-        return Err(crate::cmd::command_error("wl-paste", &output).into());
-    }
-    Ok(output.stdout)
+/// `None` when the selection offers nothing as `mime`.
+pub(crate) fn wl_paste(mime: &str, primary: bool) -> Result<Option<Vec<u8>>> {
+    let output = Command::new("wl-paste")
+        .args(["--no-newline", "--type", mime])
+        .args(primary.then_some("--primary"))
+        .output()?;
+    Ok(output.status.success().then_some(output.stdout))
 }
 
-pub(crate) fn copy_local_clipboard_text(text: &str) -> Result<()> {
+pub(crate) fn wl_copy(args: &[&str], input: &[u8]) -> Result<()> {
     // wl-copy forks a background helper that holds stdout/stderr open unless redirected.
     let mut child = Command::new("wl-copy")
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -408,7 +417,7 @@ pub(crate) fn copy_local_clipboard_text(text: &str) -> Result<()> {
         .stdin
         .take()
         .expect("piped stdin")
-        .write_all(text.as_bytes())?;
+        .write_all(input)?;
     let status = child.wait()?;
     if !status.success() {
         return Err(io::Error::other(format!("wl-copy exited with status {status}")).into());
@@ -512,7 +521,7 @@ pub(crate) fn send_bridge<T: DeserializeOwned>(
 
 fn exec_real_command(name: &str, args: &[String]) -> Result<()> {
     let shim_dir = env::var_os("DESKTOPCTL_SHIM_DIR").map(PathBuf::from);
-    let real_bin = find_command_excluding(name, shim_dir.as_deref()).ok_or_else(|| {
+    let real_bin = find_command_outside(name, shim_dir.as_deref()).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("{name} not found in PATH outside bridge shims"),
@@ -533,29 +542,6 @@ fn exec_real_command(name: &str, args: &[String]) -> Result<()> {
         std::process::exit(128 + sig);
     }
     std::process::exit(1);
-}
-
-fn find_command_excluding(name: &str, excluded_dir: Option<&Path>) -> Option<PathBuf> {
-    let excluded_canon = excluded_dir.and_then(|d| fs::canonicalize(d).ok());
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        if let Some(excl) = excluded_dir
-            && (dir == excl
-                || excluded_canon
-                    .as_ref()
-                    .is_some_and(|ec| fs::canonicalize(&dir).ok().as_ref() == Some(ec)))
-        {
-            continue;
-        }
-        let candidate = dir.join(name);
-        if fs::metadata(&candidate)
-            .map(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
-            .unwrap_or(false)
-        {
-            return Some(candidate);
-        }
-    }
-    None
 }
 
 pub(crate) fn loopback_port_listening(port: u16) -> bool {
@@ -605,7 +591,7 @@ pub(crate) fn extract_loopback_target(url: &str) -> Option<LoopbackTarget> {
         if !is_callback {
             continue;
         }
-        let decoded = percent_decode(raw_val);
+        let decoded = percent_decode_str(raw_val).decode_utf8_lossy();
         if let Some(port) = parse_http_authority_loopback_port(&decoded) {
             return Some(LoopbackTarget::Callback(port));
         }
@@ -634,13 +620,10 @@ fn parse_http_authority_loopback_port(url: &str) -> Option<u16> {
 }
 
 fn split_http_scheme(url: &str) -> Option<(&str, &str)> {
-    if url.len() >= 7 && url[..7].eq_ignore_ascii_case("http://") {
-        Some((&url[..7], &url[7..]))
-    } else if url.len() >= 8 && url[..8].eq_ignore_ascii_case("https://") {
-        Some((&url[..8], &url[8..]))
-    } else {
-        None
-    }
+    ["http://", "https://"].iter().find_map(|scheme| {
+        let (head, rest) = url.split_at_checked(scheme.len())?;
+        head.eq_ignore_ascii_case(scheme).then_some((head, rest))
+    })
 }
 
 fn split_host_port(host_port: &str) -> Option<(&str, Option<&str>)> {
@@ -691,29 +674,6 @@ pub(crate) fn rewrite_url_port(url: &str, new_port: u16) -> String {
     out
 }
 
-fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
-        {
-            out.push((hi << 4) | lo);
-            i += 3;
-            continue;
-        }
-        if bytes[i] == b'+' {
-            out.push(b' ');
-        } else {
-            out.push(bytes[i]);
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn parse_file_uri_list(text: &str) -> Vec<PathBuf> {
     text.lines()
         .map(str::trim)
@@ -724,113 +684,10 @@ fn parse_file_uri_list(text: &str) -> Vec<PathBuf> {
             if !path_part.starts_with('/') {
                 return None;
             }
-            let decoded = percent_decode_strict(path_part);
-            Some(PathBuf::from(decoded))
+            Some(PathBuf::from(OsString::from_vec(percent_decode_str(path_part).collect())))
         })
         .filter(|path| path.exists())
         .collect()
-}
-
-fn percent_decode_strict(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
-        {
-            out.push((hi << 4) | lo);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex_val(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-pub(crate) fn base64_encode(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((triple >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(triple & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
-pub(crate) fn base64_decode(input: &str) -> Result<Vec<u8>> {
-    let bytes: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
-    if bytes.is_empty() {
-        return Ok(Vec::new());
-    }
-    if bytes.len() % 4 != 0 {
-        return Err(crate::invalid_data("invalid base64 length").into());
-    }
-
-    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
-    for (idx, chunk) in bytes.chunks_exact(4).enumerate() {
-        let is_last = idx + 1 == bytes.len() / 4;
-        let v0 = b64_val(chunk[0])?;
-        let v1 = b64_val(chunk[1])?;
-        let pad2 = chunk[2] == b'=';
-        let pad3 = chunk[3] == b'=';
-        if (pad2 && !pad3) || ((pad2 || pad3) && !is_last) {
-            return Err(crate::invalid_data("invalid base64 padding").into());
-        }
-        let v2 = if pad2 { 0 } else { b64_val(chunk[2])? };
-        let v3 = if pad3 { 0 } else { b64_val(chunk[3])? };
-        let triple = (u32::from(v0) << 18)
-            | (u32::from(v1) << 12)
-            | (u32::from(v2) << 6)
-            | u32::from(v3);
-        out.push(((triple >> 16) & 0xff) as u8);
-        if !pad2 {
-            out.push(((triple >> 8) & 0xff) as u8);
-        }
-        if !pad3 {
-            out.push((triple & 0xff) as u8);
-        }
-    }
-    Ok(out)
-}
-
-fn b64_val(byte: u8) -> Result<u8> {
-    match byte {
-        b'A'..=b'Z' => Ok(byte - b'A'),
-        b'a'..=b'z' => Ok(byte - b'a' + 26),
-        b'0'..=b'9' => Ok(byte - b'0' + 52),
-        b'+' => Ok(62),
-        b'/' => Ok(63),
-        _ => Err(crate::invalid_data("invalid base64 character").into()),
-    }
 }
 
 pub(crate) fn parse_ssh_connection(raw: &str) -> Option<(IpAddr, u16, IpAddr, u16)> {
@@ -883,12 +740,9 @@ fn parse_proc_addr(field: &str, ipv6: bool) -> Option<(IpAddr, u16)> {
         if ip_hex.len() != 32 {
             return None;
         }
-        let mut bytes = [0u8; 16];
-        for (i, chunk) in ip_hex.as_bytes().chunks_exact(8).enumerate() {
-            let chunk_str = std::str::from_utf8(chunk).ok()?;
-            let word = u32::from_str_radix(chunk_str, 16).ok()?;
-            bytes[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
-        }
+        // Four words, each in host byte order.
+        let mut bytes = u128::from_str_radix(ip_hex, 16).ok()?.to_be_bytes();
+        bytes.as_chunks_mut::<4>().0.iter_mut().for_each(|word| word.reverse());
         IpAddr::V6(Ipv6Addr::from(bytes))
     } else {
         if ip_hex.len() != 8 {
@@ -1065,7 +919,7 @@ pub(crate) fn resolve_control_path_from_pid(root_pid: i64) -> Option<PathBuf> {
         {
             return Some(cm);
         }
-        let args = read_proc_cmdline(pid);
+        let args = proc_util::read_cmdline(Path::new(&format!("/proc/{pid}")));
         if let Some(target) = extract_ssh_destination(&args) {
             match target {
                 SshCmdTarget::ControlPath(path) => {
@@ -1084,17 +938,6 @@ pub(crate) fn resolve_control_path_from_pid(root_pid: i64) -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn read_proc_cmdline(pid: i64) -> Vec<String> {
-    let Ok(bytes) = fs::read(format!("/proc/{pid}/cmdline")) else {
-        return Vec::new();
-    };
-    bytes
-        .split(|byte| *byte == 0)
-        .filter(|slice| !slice.is_empty())
-        .map(|slice| String::from_utf8_lossy(slice).into_owned())
-        .collect()
 }
 
 fn ssh_resolve_control_path(args_for_g: &[String]) -> Option<PathBuf> {
@@ -1132,8 +975,7 @@ pub(crate) fn extract_ssh_destination(args: &[String]) -> Option<SshCmdTarget> {
             continue;
         }
         if !end_of_opts && arg.starts_with('-') && arg.len() > 1 {
-            let mut chars = arg[1..].char_indices();
-            while let Some((idx, ch)) = chars.next() {
+            for (idx, ch) in arg[1..].char_indices() {
                 if VALUE_OPTS.contains(&ch) {
                     let rest = &arg[1 + idx + ch.len_utf8()..];
                     let val = if rest.is_empty() {
@@ -1166,27 +1008,6 @@ pub(crate) fn extract_ssh_destination(args: &[String]) -> Option<SshCmdTarget> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base64_roundtrips_binary_and_padding_lengths() {
-        for payload in [
-            b"".as_slice(),
-            b"f",
-            b"fo",
-            b"foo",
-            b"foob",
-            b"fooba",
-            b"foobar",
-            &[0x00, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff],
-        ] {
-            let encoded = base64_encode(payload);
-            let decoded = base64_decode(&encoded).expect("valid base64");
-            assert_eq!(decoded, payload);
-        }
-        assert!(base64_decode("abc").is_err());
-        assert!(base64_decode("ab=d").is_err());
-        assert!(base64_decode("ab$d").is_err());
-    }
 
     #[test]
     fn validate_http_url_accepts_http_and_rejects_bad_schemes_or_controls() {
@@ -1285,6 +1106,28 @@ Num       RefCount Protocol Flags    Type St Inode Path
     }
 
     #[test]
+    fn every_address_parses_back_from_the_kernels_host_order_words() {
+        let mut rng = crate::test_support::Rng(2);
+        for _ in 0..10_000 {
+            let octets: [u8; 16] = std::array::from_fn(|_| rng.below(256) as u8);
+            let port = rng.below(65_536) as u16;
+            let words = octets.as_chunks::<4>().0.iter();
+            let hex: String = words.map(|word| format!("{:08X}", u32::from_le_bytes(*word))).collect();
+            assert_eq!(
+                parse_proc_addr(&format!("{hex}:{port:04X}"), true),
+                Some((IpAddr::from(octets), port))
+            );
+            let [first, ..] = *octets.as_chunks::<4>().0 else {
+                unreachable!()
+            };
+            assert_eq!(
+                parse_proc_addr(&format!("{}:{port:04X}", &hex[..8]), false),
+                Some((IpAddr::from(first), port))
+            );
+        }
+    }
+
+    #[test]
     fn extract_ssh_destination_handles_flags_clustered_opts_and_explicit_socket() {
         let args: Vec<String> = ["ssh", "-tt", "-p2222", "-l", "kevin", "desktop", "tmux"]
             .into_iter()
@@ -1328,5 +1171,43 @@ Num       RefCount Protocol Flags    Type St Inode Path
             resolve_control_path_from_pid(i64::from(std::process::id())),
             None
         );
+    }
+
+    #[test]
+    fn url_handling_is_total_and_rewriting_changes_only_the_port() {
+        const PIECES: &[&str] = &[
+            "http://", "HTTPS://", "http:/", "localhost", "127.0.0.1", "[::1]", "[", ":", ":80",
+            ":3000", "@", "/", "?", "#", "&", "=", "callback=", "redirect_uri=", "http%3A%2F%2F",
+            "%", "%4", "%C3%A9", "+", "é", "日本", "a", "aaaaaa",
+        ];
+        let mut rng = crate::test_support::Rng(1);
+        for _ in 0..200_000 {
+            let url = rng.text(PIECES, 9);
+            let _ = validate_http_url(&url);
+            if let Some(LoopbackTarget::Direct(_)) = extract_loopback_target(&url) {
+                let rewritten = rewrite_url_port(&url, 4321);
+                assert_eq!(
+                    extract_loopback_target(&rewritten),
+                    Some(LoopbackTarget::Direct(4321)),
+                    "{url}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_dropped_file_uri_names_its_file_whatever_bytes_the_name_holds() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let dir = crate::test_support::TempDir::new("desktopctl-uri").expect("temp dir");
+        let mut uri = format!("file://{}/", dir.path().display());
+        let name: Vec<u8> = (1..=255).filter(|byte| *byte != b'/').collect();
+        for (index, chunk) in name.chunks(64).enumerate() {
+            let path = dir.path().join(OsStr::from_bytes(chunk));
+            fs::write(&path, "").expect("write");
+            let encoded: String = chunk.iter().map(|byte| format!("%{byte:02X}")).collect();
+            assert_eq!(parse_file_uri_list(&format!("{uri}{encoded}")), [path], "{index}");
+        }
+        uri.push_str("a%20missing%20file");
+        assert!(parse_file_uri_list(&uri).is_empty());
     }
 }

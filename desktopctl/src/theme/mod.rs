@@ -3,10 +3,14 @@ use crate::{
     ipc::{self, APPLY_TIMEOUT, DEFAULT_TIMEOUT, RpcRequest},
     paths,
 };
+use image::{
+    DynamicImage,
+    codecs::png::{CompressionType, FilterType, PngEncoder},
+};
 use serde_json::{Map, Value};
 use std::{
     fs,
-    io::{self, Cursor},
+    io,
     path::Path,
     time::{Duration, UNIX_EPOCH},
 };
@@ -115,13 +119,14 @@ pub(crate) fn file_fingerprint(
     )))
 }
 
-pub(crate) fn write_png(
-    path: &Path,
-    encode: impl FnOnce(&mut Cursor<Vec<u8>>) -> image::ImageResult<()>,
-) -> crate::Result<()> {
-    let mut output = Cursor::new(Vec::new());
-    encode(&mut output)?;
-    atomic_write(path, &output.into_inner())
+pub(crate) fn write_png(path: &Path, image: &DynamicImage) -> crate::Result<()> {
+    let mut png = Vec::new();
+    image.write_with_encoder(PngEncoder::new_with_quality(
+        &mut png,
+        CompressionType::Fast,
+        FilterType::Sub,
+    ))?;
+    atomic_write(path, &png)
 }
 
 fn remote_apply(scope: &str, target: Option<String>, wait_secs: u64) -> crate::Result<()> {

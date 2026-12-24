@@ -1,9 +1,9 @@
 use super::{file_fingerprint, wallpaper_browser::sanitize_stem, write_png};
 use crate::paths;
-use image::{ImageFormat, Rgba, RgbaImage};
+use image::{DynamicImage, Rgba, RgbaImage};
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
@@ -13,7 +13,6 @@ const XCURSOR_MAGIC: &[u8; 4] = b"Xcur";
 const XCURSOR_IMAGE_TYPE: u32 = 0xfffd_0002;
 const CURSOR_TARGET_SIZE: u32 = 48;
 const MAX_CURSOR_DIM: u32 = 512;
-const MAX_INHERIT_DEPTH: usize = 4;
 
 const CURSOR_ROLES: &[(&str, &[&str])] = &[
     ("default", &["default", "left_ptr", "arrow"]),
@@ -165,7 +164,7 @@ fn ensure_cursor_preview(
     let bytes = fs::read(&resolved)?;
     let image = decode_xcursor_best_frame(&bytes, CURSOR_TARGET_SIZE)
         .ok_or_else(|| crate::invalid_data(format!("invalid Xcursor file: {}", source.display())))?;
-    write_png(&out_path, |out| image.write_to(out, ImageFormat::Png))?;
+    write_png(&out_path, &DynamicImage::ImageRgba8(image))?;
     Ok(out_path)
 }
 
@@ -246,88 +245,78 @@ pub(crate) fn decode_xcursor_best_frame(bytes: &[u8], target_size: u32) -> Optio
     Some(image)
 }
 
-#[derive(Debug, Clone)]
-struct ParsedIconTheme {
+#[derive(Default)]
+struct IconTheme {
     roots: Vec<PathBuf>,
     inherits: Vec<String>,
     directories: Vec<String>,
 }
 
 fn list_icons_in(search_dirs: &[PathBuf]) -> crate::Result<Vec<IconThemeEntry>> {
-    let mut themes: BTreeMap<String, ParsedIconTheme> = BTreeMap::new();
-
+    let mut themes: BTreeMap<String, IconTheme> = BTreeMap::new();
     for base in search_dirs {
-        let Ok(entries) = fs::read_dir(base) else {
-            continue;
-        };
-        for entry in entries.flatten() {
+        for entry in fs::read_dir(base).into_iter().flatten().flatten() {
             let root = entry.path();
-            if !root.is_dir() {
+            let Ok(index) = fs::read_to_string(root.join("index.theme")) else {
                 continue;
-            }
+            };
             let Some(name) = root.file_name().and_then(OsStr::to_str) else {
                 continue;
             };
             if name == "default" {
                 continue;
             }
-            let index_path = root.join("index.theme");
-            if !index_path.is_file() {
-                continue;
-            }
-            let Ok(text) = fs::read_to_string(&index_path) else {
-                continue;
-            };
-            let (inherits, directories) = parse_icon_index(&text);
-            let entry = themes
-                .entry(name.to_owned())
-                .or_insert_with(|| ParsedIconTheme {
-                    roots: Vec::new(),
-                    inherits: Vec::new(),
-                    directories: Vec::new(),
-                });
-            entry.roots.push(root);
-            if entry.inherits.is_empty() {
-                entry.inherits = inherits;
+            let (inherits, directories) = parse_icon_index(&index);
+            let theme = themes.entry(name.to_owned()).or_default();
+            theme.roots.push(root);
+            if theme.inherits.is_empty() {
+                theme.inherits = inherits;
             }
             for dir in directories {
-                if !entry.directories.contains(&dir) {
-                    entry.directories.push(dir);
+                if !theme.directories.contains(&dir) {
+                    theme.directories.push(dir);
                 }
             }
         }
     }
 
-    let ranked_dirs: HashMap<String, (Vec<PathBuf>, Vec<PathBuf>)> = themes
+    let found: BTreeMap<&str, SlotIcons> = themes
         .iter()
-        .map(|(name, info)| (name.clone(), rank_theme_directories(info)))
+        .map(|(name, theme)| (name.as_str(), find_slot_icons(theme)))
         .collect();
+    Ok(themes
+        .keys()
+        .map(|name| {
+            let chain: Vec<&SlotIcons> = inheritance_chain(name, &themes)
+                .into_iter()
+                .filter_map(|theme| found.get(theme))
+                .collect();
+            // The nearest theme wins, but any theme's full-colour icon beats a symbolic one.
+            let previews = (0..ICON_SLOTS.len()).filter_map(|slot| {
+                let icons = chain.iter().filter_map(|icons| icons[slot].as_ref());
+                icons.min_by_key(|(rank, _)| rank.kind != IconKind::Color)
+            });
+            IconThemeEntry {
+                name: name.clone(),
+                previews: previews.map(|(_, path)| path.to_string_lossy().into_owned()).collect(),
+            }
+        })
+        .collect())
+}
 
-    let mut dir_entries_cache: HashMap<PathBuf, Option<HashSet<String>>> = HashMap::new();
-    let mut slot_cache: HashMap<(String, usize, bool), Option<PathBuf>> = HashMap::new();
-    let mut results = Vec::with_capacity(themes.len());
-    for name in themes.keys() {
-        let mut previews = Vec::new();
-        for (slot_idx, candidates) in ICON_SLOTS.iter().enumerate() {
-            if let Some(path) = resolve_icon_slot(
-                name,
-                slot_idx,
-                candidates,
-                &themes,
-                &ranked_dirs,
-                &mut dir_entries_cache,
-                &mut slot_cache,
-            ) {
-                previews.push(path.to_string_lossy().into_owned());
+/// The theme and everything it inherits from, nearest first.
+fn inheritance_chain<'a>(start: &'a str, themes: &'a BTreeMap<String, IconTheme>) -> Vec<&'a str> {
+    let mut chain = vec![start];
+    let mut index = 0;
+    while index < chain.len() {
+        for parent in themes.get(chain[index]).map_or(&[][..], |theme| &theme.inherits) {
+            if !chain.contains(&parent.as_str()) {
+                chain.push(parent);
             }
         }
-        results.push(IconThemeEntry {
-            name: name.clone(),
-            previews,
-        });
+        index += 1;
     }
-
-    Ok(results)
+    chain
 }
 
 fn parse_icon_index(contents: &str) -> (Vec<String>, Vec<String>) {
@@ -403,193 +392,71 @@ fn dir_priority(rel: &str) -> (u8, i32) {
     (u8::from(symbolic), context_rank * 10 + size_rank)
 }
 
-fn rank_theme_directories(info: &ParsedIconTheme) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
-    let mut seen = HashSet::new();
-
-    for rel in &info.directories {
-        for root in &info.roots {
-            let full = root.join(rel);
-            if seen.insert(full.clone()) {
-                candidates.push((rel.clone(), full));
-            }
-        }
-    }
-
-    // Fallback scan for themes with sparse Directories= declarations.
-    if candidates.is_empty() {
-        for rel in [
-            "scalable/places",
-            "scalable/apps",
-            "scalable/categories",
-            "places/scalable",
-            "apps/scalable",
-            "64x64/places",
-            "64x64/apps",
-            "48x48/places",
-            "48x48/apps",
-            "32x32/places",
-            "32x32/apps",
-        ] {
-            for root in &info.roots {
-                let full = root.join(rel);
-                if seen.insert(full.clone()) {
-                    candidates.push((rel.to_owned(), full));
-                }
-            }
-        }
-    }
-
-    candidates.sort_by_key(|(rel, _)| dir_priority(rel));
-
-    let mut color_dirs = Vec::new();
-    let mut symbolic_dirs = Vec::new();
-    for (rel, path) in candidates {
-        if rel.to_ascii_lowercase().contains("symbolic") {
-            symbolic_dirs.push(path);
-        } else {
-            color_dirs.push(path);
-        }
-    }
-
-    (color_dirs, symbolic_dirs)
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum IconKind {
+    Color,
+    Symbolic,
+    SymbolicDir,
 }
 
-fn dir_entries<'a>(
-    dir: &Path,
-    cache: &'a mut HashMap<PathBuf, Option<HashSet<String>>>,
-) -> Option<&'a HashSet<String>> {
-    if !cache.contains_key(dir) {
-        let listing = fs::read_dir(dir).ok().map(|entries| {
-            entries
-                .flatten()
-                .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-                .collect()
-        });
-        cache.insert(dir.to_path_buf(), listing);
-    }
-    cache.get(dir).and_then(Option::as_ref)
+/// How good a file is for its slot; the smallest is the one to show.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct IconRank {
+    kind: IconKind,
+    name: usize,
+    dir: usize,
+    suffix: usize,
 }
 
-fn find_icon_in_dirs(
-    dirs: &[PathBuf],
-    names: &[&str],
-    allow_symbolic_file: bool,
-    dir_entries_cache: &mut HashMap<PathBuf, Option<HashSet<String>>>,
-) -> Option<PathBuf> {
-    for &name in names {
-        let mut exts: Vec<String> = vec![format!("{name}.svg"), format!("{name}.png")];
-        if allow_symbolic_file {
-            exts.push(format!("{name}-symbolic.svg"));
-            exts.push(format!("{name}-symbolic.png"));
-        }
-        for dir in dirs {
-            let Some(entries) = dir_entries(dir, dir_entries_cache) else {
-                continue;
-            };
-            for file_name in &exts {
-                if entries.contains(file_name) {
-                    let candidate = dir.join(file_name);
-                    if candidate.is_file() {
-                        return Some(candidate);
-                    }
-                }
-            }
-        }
-    }
-    None
-}
+type SlotIcons = [Option<(IconRank, PathBuf)>; ICON_SLOTS.len()];
 
-fn resolve_icon_slot(
-    start_theme: &str,
-    slot_idx: usize,
-    names: &[&str],
-    themes: &BTreeMap<String, ParsedIconTheme>,
-    ranked_dirs: &HashMap<String, (Vec<PathBuf>, Vec<PathBuf>)>,
-    dir_entries_cache: &mut HashMap<PathBuf, Option<HashSet<String>>>,
-    slot_cache: &mut HashMap<(String, usize, bool), Option<PathBuf>>,
-) -> Option<PathBuf> {
-    // First pass: full-color icons along the theme + Inherits chain.
-    if let Some(found) = walk_theme_chain(
-        start_theme,
-        slot_idx,
-        names,
-        themes,
-        ranked_dirs,
-        false,
-        dir_entries_cache,
-        slot_cache,
-    ) {
-        return Some(found);
-    }
-    // Second pass: symbolic fallback only when no full-color icon exists anywhere in the chain.
-    walk_theme_chain(
-        start_theme,
-        slot_idx,
-        names,
-        themes,
-        ranked_dirs,
-        true,
-        dir_entries_cache,
-        slot_cache,
-    )
-}
+/// The best icon a theme itself has for each slot, listing only directories that could improve on it.
+fn find_slot_icons(theme: &IconTheme) -> SlotIcons {
+    const SUFFIXES: &[&str] = &[".svg", ".png", "-symbolic.svg", "-symbolic.png"];
 
-#[allow(clippy::too_many_arguments)]
-fn walk_theme_chain(
-    start_theme: &str,
-    slot_idx: usize,
-    names: &[&str],
-    themes: &BTreeMap<String, ParsedIconTheme>,
-    ranked_dirs: &HashMap<String, (Vec<PathBuf>, Vec<PathBuf>)>,
-    allow_symbolic: bool,
-    dir_entries_cache: &mut HashMap<PathBuf, Option<HashSet<String>>>,
-    slot_cache: &mut HashMap<(String, usize, bool), Option<PathBuf>>,
-) -> Option<PathBuf> {
-    let mut visited = HashSet::new();
-    let mut queue = vec![(start_theme.to_owned(), 0usize)];
-    let mut idx = 0;
+    let mut declared: Vec<&String> = theme.directories.iter().collect();
+    declared.sort_by_key(|rel| dir_priority(rel));
+    let dirs = declared
+        .into_iter()
+        .flat_map(|rel| theme.roots.iter().map(move |root| root.join(rel)));
 
-    while idx < queue.len() {
-        let (theme_name, depth) = queue[idx].clone();
-        idx += 1;
-
-        if !visited.insert(theme_name.clone()) {
+    let mut best = SlotIcons::default();
+    for (dir, path) in dirs.enumerate() {
+        let symbolic_dir = path.to_string_lossy().contains("symbolic");
+        let best_possible = IconRank {
+            kind: if symbolic_dir { IconKind::SymbolicDir } else { IconKind::Color },
+            name: 0,
+            dir,
+            suffix: 0,
+        };
+        if best.iter().flatten().filter(|(held, _)| *held < best_possible).count() == best.len() {
             continue;
         }
-
-        let cache_key = (theme_name.clone(), slot_idx, allow_symbolic);
-        let found = if let Some(cached) = slot_cache.get(&cache_key) {
-            cached.clone()
-        } else {
-            let computed = ranked_dirs.get(&theme_name).and_then(|(color_dirs, symbolic_dirs)| {
-                find_icon_in_dirs(color_dirs, names, allow_symbolic, dir_entries_cache).or_else(|| {
-                    if allow_symbolic {
-                        find_icon_in_dirs(symbolic_dirs, names, true, dir_entries_cache)
-                    } else {
-                        None
-                    }
-                })
-            });
-            slot_cache.insert(cache_key, computed.clone());
-            computed
-        };
-        if found.is_some() {
-            return found;
-        }
-
-        if depth < MAX_INHERIT_DEPTH
-            && let Some(info) = themes.get(&theme_name)
-        {
-            for parent in &info.inherits {
-                if !visited.contains(parent) {
-                    queue.push((parent.clone(), depth + 1));
+        for entry in fs::read_dir(&path).into_iter().flatten().flatten() {
+            let file_name = entry.file_name();
+            let Some(file_name) = file_name.to_str() else {
+                continue;
+            };
+            for (names, best) in ICON_SLOTS.iter().zip(&mut best) {
+                let Some((name, suffix)) = names.iter().enumerate().find_map(|(index, name)| {
+                    let rest = file_name.strip_prefix(name)?;
+                    Some((index, SUFFIXES.iter().position(|suffix| *suffix == rest)?))
+                }) else {
+                    continue;
+                };
+                let kind = match (symbolic_dir, suffix) {
+                    (true, _) => IconKind::SymbolicDir,
+                    (false, 0 | 1) => IconKind::Color,
+                    (false, _) => IconKind::Symbolic,
+                };
+                let rank = IconRank { kind, name, dir, suffix };
+                if best.as_ref().is_none_or(|(held, _)| rank < *held) && entry.path().is_file() {
+                    *best = Some((rank, entry.path()));
                 }
             }
         }
     }
-
-    None
+    best
 }
 
 #[cfg(test)]
