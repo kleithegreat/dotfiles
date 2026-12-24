@@ -16,6 +16,7 @@ mod qt;
 mod quickshell;
 mod sddm;
 mod snappy_switcher;
+mod spotify;
 mod ssh;
 mod starship;
 mod t3code;
@@ -172,6 +173,7 @@ pub const TARGETS: &[Target] = &[
     quickshell::TARGET,
     sddm::TARGET,
     snappy_switcher::TARGET,
+    spotify::TARGET,
     ssh::TARGET,
     starship::TARGET,
     t3code::TARGET,

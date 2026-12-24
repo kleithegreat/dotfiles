@@ -129,6 +129,14 @@ rebuild would keep serving the old stylesheet.
 GTK loads user CSS and theme files once, so a scheme change reaches GTK apps
 only on relaunch.
 
+### Spotify's colours leave the store through a symlink
+spicetify-nix bakes `colors.css` into the store, which looks like it rules out
+runtime theming or needs `spicetify update` on a mutable install. Spotify
+follows a symlink there, so the package links it to the `spotify` target's
+file; a relaunch picks up a new scheme. The file replaces spicetify's whole
+set, so a variable it omits is unset, not defaulted: after a spicetify bump,
+compare its names with the ones the build bakes.
+
 ### libhandy renames a `-dark` theme and follows the portal
 A GTK3 app on libhandy (gedit, through tepl) strips `-dark` from
 `gtk-theme-name` and sets the dark variant from the portal, i.e. `dark_hint`.

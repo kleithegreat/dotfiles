@@ -1,7 +1,15 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 {
-  programs.spicetify.enable = true;
+  programs.spicetify = {
+    enable = true;
+    # desktopctl's `spotify` target writes the colours ([[theming]]); fixup runs after spicetify bakes its own.
+    spotifyPackage = pkgs.spotify.overrideAttrs {
+      postFixup = ''
+        ln --symbolic --force ${config.xdg.configHome}/spotify/colors.css $out/share/spotify/Apps/xpui/colors.css
+      '';
+    };
+  };
 
   # Settings stay with desktopctl's `zed` target ([[theming]]); only the wrapper's PATH is set here.
   programs.zed-editor = {

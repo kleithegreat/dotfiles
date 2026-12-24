@@ -6,17 +6,12 @@ Open issues and pending validations. Delete entries when resolved.
 
 - [ ] Desktop suspend/resume (`docs/nvidia.md`): validate the
       post-overlay-removal resume stack and, from the "GPU unlock" boot
-      entry, confirm `gpu_unlock` logs `unlocked again after resume` with
-      BF16 throughput holding (~113 TFLOPS; resume runs through systemd's
+      entry (new, so it needs a switch first), confirm `gpu_unlock` logs
+      `unlocked` at boot and `unlocked again after resume` with BF16
+      throughput holding (~113 TFLOPS; resume runs through systemd's
       `nvidia-resume` path, not the kernel notifier). Until a real cycle
-      passes, keep
-      `kernelSuspendNotifier = false`, the `/var/tmp` VRAM path, and the
-      sleep-freeze workaround.
-- [ ] Desktop boot (`docs/nvidia.md`), after a switch and reboot: the greeter
-      comes up on the first try, `/dev/nvidia-uvm` exists, the kernel log says
-      `gpu_unlock: unlocked` only from the "GPU unlock" entry, and
-      `systemd-analyze critical-chain display-manager.service` no longer
-      waits on `systemd-modules-load`.
+      passes, keep `kernelSuspendNotifier = false`, the `/var/tmp` VRAM path,
+      and the sleep-freeze workaround.
 - [ ] Displays subsystem, multi-monitor half (needs an external display
       attached): plug and unplug one and confirm the wallpaper lands on it,
       the bar and every surface move to it, and workspaces 1-9 follow — then
@@ -29,8 +24,8 @@ Open issues and pending validations. Delete entries when resolved.
       package power and battery draw against the old `e-core-only` (before
       56c2f99); if lavd loses clearly, that is the case for bringing it back.
       `power_samples` in `desktopctl.db` records both, tagged by profile.
-- [ ] Desktop heater: after a switch, toggle Heater mode from the Power pane
-      and confirm Quickshell menus stay responsive while both miners run.
+- [ ] Desktop heater: toggle Heater mode from the Power pane and confirm
+      Quickshell menus stay responsive while both miners run.
 - [ ] AirPods (`docs/airpods.md`), after a reboot with Bluetooth turned on
       only after login: bluetoothd's journal has no `Failed to Add Adv
       Patterns Monitor`. An unpaired case raises Connect when
@@ -44,20 +39,10 @@ Open issues and pending validations. Delete entries when resolved.
       Control Center and Settings and follow the stem, the three batteries
       match iOS, and taking a pod out pauses playback while putting it back
       resumes it.
-- [ ] AirDrop (`docs/airdrop.md`): with Wi-Fi connected on the desktop and
-      XPS, confirm `owly doctor` says `concurrent`, transfer a file each way
-      with an iPhone and check Wi-Fi stays up through Everyone's 10-minute
-      timeout. If the AX200 passes, mark it tested and drop the desktop's
+- [ ] AirDrop (`docs/airdrop.md`): with Wi-Fi connected, confirm `owly doctor`
+      says `concurrent` on the XPS (the desktop does), then on both transfer a
+      file each way with an iPhone and check Wi-Fi stays up through Everyone's
+      10-minute timeout. If the AX200 passes, mark it tested and drop the desktop's
       `allow_untested` and station pin. Also check "Show in Files",
       photo thumbnails (desktopctl logs unrecognized formats), the Nautilus
       and Super+Shift+A share entry points, and sending text and links.
-
-## Open issues
-
-- [ ] Hyprland (low): the Bitwarden popup rule matches
-      `chrome-nngceckbapebfimnlniiiahkandclblb-Default`; check with
-      `hyprctl clients` that Helium really gives the popup that class.
-- [ ] Spotify does not follow the desktopctl scheme. spicetify-nix bakes
-      `color.ini` into the store at build time, so the old `spicetify`
-      target (runtime `spicetify update` against a mutable install) cannot
-      come back as it was; it is in git history.
