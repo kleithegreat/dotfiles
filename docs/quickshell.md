@@ -131,6 +131,12 @@ A new file is not in the generated qmldir until a restart (`nrs` restarts the
 shell when its files moved). Settings panes are reached through
 `Loader.source`, so their edits also need a restart.
 
+### Hundreds of bogus lint warnings mean stale or missing qmldirs
+Quickshell synthesizes them only in memory, so `nix develop` generates
+gitignored ones for qmlls and qmllint; rerun it after adding a component.
+Never commit them: a real qmldir turns the synthesis off for its directory.
+qmllint also reports every singleton as undeclared when given a relative path.
+
 ### `Quickshell.Services.SystemTray` shadows the bar's `Status`
 It exports a `Status` enum, so `bar/Status.qml` becomes "Element is not
 creatable" in any file importing it. The tray button keeps that import in

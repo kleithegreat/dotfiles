@@ -146,8 +146,31 @@
             sqlite
           ];
           # desktopctl builds owly-airdrop from the flake's own owly input.
+          # The QML module metadata is for qmlls and qmllint; see docs/quickshell.md.
           shellHook = /* bash */ ''
-            ln --symbolic --force --no-dereference ${inputs.owly} "$(git rev-parse --show-toplevel)/desktopctl/.owly"
+            (
+              shopt -s nullglob
+              root="$(git rev-parse --show-toplevel)"
+              ln --symbolic --force --no-dereference ${inputs.owly} "$root/desktopctl/.owly"
+
+              mkdir --parents "$root/.qml-modules"
+              ln --symbolic --force --no-dereference ../config/quickshell "$root/.qml-modules/qs"
+              cd "$root/config/quickshell"
+              printf '[General]\nimportPaths="%s"\n' "$root/.qml-modules" > .qmlls.ini
+              find . -name qmldir -delete
+              find . -type d | while read -r dir; do
+                files=("$dir"/[A-Z]*.qml)
+                (( ''${#files[@]} )) || continue
+                {
+                  echo "module qs$(tr / . <<< "''${dir#.}")"
+                  for file in "''${files[@]}"; do
+                    name="$(basename "$file" .qml)"
+                    grep --quiet '^pragma Singleton' "$file" && printf 'singleton '
+                    echo "$name 1.0 $name.qml"
+                  done
+                } > "$dir/qmldir"
+              done
+            )
           '';
         };
     };

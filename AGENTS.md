@@ -121,7 +121,7 @@ Rules about how to run things here, mostly earned by wasting time.
 - Run checks before finishing changes in a subtree:
   - `nix develop --command cargo test --manifest-path desktopctl/Cargo.toml` (`nix develop` links `desktopctl/.owly`)
   - `python3 -m unittest discover --start-directory pkgs/ctx`
-  - `qmllint -I config/quickshell` (with Qt and Quickshell QML import paths) on `config/quickshell/`
+  - `qmllint -I .qml-modules -I /etc/profiles/per-user/$USER/lib/qt-6/qml` on absolute paths under `config/quickshell/`, after `nix develop` generates `.qml-modules`
   - `ghostty +validate-config --config-file=config/ghostty/config`
 - A refactor that is supposed to change nothing must not move
   `nix eval .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`.
