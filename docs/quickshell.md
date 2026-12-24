@@ -131,6 +131,14 @@ A new file is not in the generated qmldir until a restart (`nrs` restarts the
 shell when its files moved). Settings panes are reached through
 `Loader.source`, so their edits also need a restart.
 
+### A Hyprland snapshot can be older than the events already handled
+Quickshell used to prune workspaces missing from its startup `j/workspaces`
+reply, so a window session restore opened meanwhile lost its workspace for
+good, and visiting it brought back an empty one. It looks like a bar bug, but a
+fresh `quickshell` instance reads the same workspaces correctly. The patch in
+`patches/quickshell/` leaves removal to `destroyworkspacev2`;
+`quickshell log --rules 'quickshell.hyprland.*=true'` shows the order.
+
 ### Hundreds of bogus lint warnings mean stale or missing qmldirs
 Quickshell synthesizes them only in memory, so `nix develop` generates
 gitignored ones for qmlls and qmllint; rerun it after adding a component.

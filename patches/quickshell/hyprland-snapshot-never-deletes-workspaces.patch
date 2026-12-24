@@ -1,0 +1,34 @@
+--- a/src/wayland/hyprland/ipc/connection.cpp
++++ b/src/wayland/hyprland/ipc/connection.cpp
+@@ -644,7 +644,6 @@
+ 		auto json = QJsonDocument::fromJson(resp).array();
+ 
+ 		const auto& mList = this->mWorkspaces.valueList();
+-		auto addresses = QVector<QString>();
+ 
+ 		for (auto entry: json) {
+ 			auto object = entry.toObject().toVariantMap();
+@@ -679,23 +678,6 @@
+ 			if (!existed) {
+ 				this->mWorkspaces.insertObjectSorted(workspace, &HyprlandIpc::compareWorkspaces);
+ 			}
+-
+-			addresses.push_back(address);
+-		}
+-
+-		if (canCreate) {
+-			auto removedWorkspaces = QVector<HyprlandWorkspace*>();
+-
+-			for (auto* workspace: mList) {
+-				if (!addresses.contains(workspace->bindableAddress().value())) {
+-					removedWorkspaces.push_back(workspace);
+-				}
+-			}
+-
+-			for (auto* workspace: removedWorkspaces) {
+-				this->mWorkspaces.removeObject(workspace);
+-				delete workspace;
+-			}
+ 		}
+ 	});
+ }

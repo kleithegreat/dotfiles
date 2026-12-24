@@ -23,9 +23,7 @@ RowLayout {
             readonly property bool active: Hyprland.focusedWorkspace?.id === slot.id
             readonly property bool occupied: {
                 const workspace = Hyprland.workspaces.values.find(candidate => candidate.id === slot.id);
-                if (!workspace)
-                    return false;
-                return workspace.toplevels ? workspace.toplevels.values.length > 0 : true;
+                return workspace !== undefined && workspace.toplevels.values.length > 0;
             }
 
             Layout.preferredWidth: pip.width
