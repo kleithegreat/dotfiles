@@ -13,11 +13,12 @@
   non-sm_86 GPU means growing the pin or moving it into hosts.
 - Desktop suspend workarounds stay until a real resume cycle passes
   (`TODO.md`).
-- The desktop runs gpu-unlock to lift GeForce's half-rate FP16/BF16/TF32
-  tensor cap. Not the laptop: finegrained power management powers the dGPU
-  off at idle, which silently drops the unlock. gpu-unlock's NVIDIA 610
-  pin only feeds its own firmware extraction and is independent of the
-  driver that runs; never bump one to match the other.
+- The desktop can run gpu-unlock to lift GeForce's half-rate FP16/BF16/TF32
+  tensor cap, but only when booted from its own "GPU unlock" GRUB entry; the
+  default entry leaves the card stock. Not the laptop: finegrained power
+  management powers the dGPU off at idle, which silently drops the unlock.
+  gpu-unlock's NVIDIA 610 pin only feeds its own firmware extraction and is
+  independent of the driver that runs; never bump one to match the other.
 
 ## Quirks
 
@@ -51,6 +52,12 @@ reason: gpu_unlock must finish before nvidia binds the card, and listing it in
 `boot.kernelModules` races udev's coldplug. Lost ordering fails quietly: the
 card runs at half rate and the kernel log says `gpu_unlock: unlock failed (-16)`.
 `modprobe --show-depends nvidia` must list `gpu_unlock.ko` before `nvidia.ko`.
+
+### `gpu_unlock` in `lsmod` does not mean the card is unlocked
+The default entry loads it too, where it does nothing without
+`gpu_unlock.targets`. Moving the firmware into the specialisation looks
+cleaner but breaks resume: gpu_unlock rereads it after every suspend, and
+`nrs` activates the default system even when the unlock entry is booted.
 
 ### The desktop's greeter must wait for the NVIDIA card
 simpledrm holds `card0` from the first second until the driver loads, so a

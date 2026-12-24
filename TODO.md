@@ -5,16 +5,18 @@ Open issues and pending validations. Delete entries when resolved.
 ## Pending validation (needs real hardware / live session)
 
 - [ ] Desktop suspend/resume (`docs/nvidia.md`): validate the
-      post-overlay-removal resume stack and confirm `gpu_unlock` logs
-      `unlocked again after resume` with BF16 throughput holding (~113
-      TFLOPS; resume runs through systemd's `nvidia-resume` path, not the
-      kernel notifier). Until a real cycle passes, keep
+      post-overlay-removal resume stack and, from the "GPU unlock" boot
+      entry, confirm `gpu_unlock` logs `unlocked again after resume` with
+      BF16 throughput holding (~113 TFLOPS; resume runs through systemd's
+      `nvidia-resume` path, not the kernel notifier). Until a real cycle
+      passes, keep
       `kernelSuspendNotifier = false`, the `/var/tmp` VRAM path, and the
       sleep-freeze workaround.
 - [ ] Desktop boot (`docs/nvidia.md`), after a switch and reboot: the greeter
       comes up on the first try, `/dev/nvidia-uvm` exists, the kernel log says
-      `gpu_unlock: unlocked`, and `systemd-analyze critical-chain
-      display-manager.service` no longer waits on `systemd-modules-load`.
+      `gpu_unlock: unlocked` only from the "GPU unlock" entry, and
+      `systemd-analyze critical-chain display-manager.service` no longer
+      waits on `systemd-modules-load`.
 - [ ] Displays subsystem, multi-monitor half (needs an external display
       attached): plug and unplug one and confirm the wallpaper lands on it,
       the bar and every surface move to it, and workspaces 1-9 follow — then
