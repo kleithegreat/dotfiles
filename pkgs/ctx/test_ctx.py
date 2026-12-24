@@ -1,4 +1,9 @@
+import contextlib
 import io
+import json
+import os
+import random
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -27,71 +32,117 @@ def _pb_field(num, value):
     return _varint_bytes((num << 3) | 2) + _varint_bytes(len(value)) + value
 
 
+def record(minute, text, kind="human"):
+    return json.dumps({"type": "user", "timestamp": f"2026-01-01T00:{minute:02d}:00Z", "origin": {"kind": kind},
+                       "message": {"content": text}}) + "\n"
+
+
+@contextlib.contextmanager
+def project(records):
+    """A tracked project with one Claude session on disk."""
+    with tempfile.TemporaryDirectory() as tmp, patch.object(ctx, "DATA", Path(tmp) / "data"), \
+            patch.object(ctx, "PROJECTS", Path(tmp) / "projects"):
+        source = ctx.PROJECTS / "demo" / "session.jsonl"
+        source.parent.mkdir(parents=True)
+        source.write_text("".join(records), newline="")
+        yield source
+
+
+def sync(source, ended=True):
+    p = ctx.Project("demo")
+    with patch("sys.stdout", io.StringIO()):
+        ctx.cmd_sync(p, SimpleNamespace(ended=[str(source)] if ended else [], index_only=True))
+    return p
+
+
 class CtxTest(unittest.TestCase):
-    def test_protobuf_varint_fields_and_nested_pb(self):
+    def test_protobuf_fields_are_found_and_malformed_messages_are_not(self):
         nested = _pb_field(1, 1700000000) + _pb_field(2, 500_000_000)
         msg = _pb_field(1, 14) + _pb_field(5, _pb_field(1, nested)) + bytes([(3 << 3) | 5]) + b"\x01\x02\x03\x04"
-
-        parsed = ctx.fields(msg)
-        self.assertEqual(parsed[0], (1, 14))
-        self.assertEqual(parsed[2], (3, b"\x01\x02\x03\x04"))
-        self.assertEqual(ctx.pb(msg, 1), 14)
-        self.assertEqual(ctx.pb(msg, 5, 1, 1), 1700000000)
+        self.assertEqual([k for k, _ in ctx.fields(msg)], [1, 5, 3])
         self.assertEqual(ctx.pb(msg, 5, 1, 2), 500_000_000)
+        self.assertEqual(ctx.pb(msg, 3), b"\x01\x02\x03\x04")
         self.assertIsNone(ctx.pb(msg, 99, default=None))
-
+        self.assertIsNone(ctx.pb(msg, 1, 1, default=None))
+        for cut in range(1, len(msg)):
+            with contextlib.suppress(ValueError, IndexError):
+                list(ctx.fields(msg[:cut]))
         with self.assertRaises(ValueError):
-            ctx.fields(bytes([(1 << 3) | 7]))
+            list(ctx.fields(msg[:-1]))
 
-    def test_chunk_soft_hard_cuts_and_provisional_tail(self):
-        events = [
-            (10, "2026-01-01T00:00:00Z", "A" * ctx.SOFT),
-            (20, "2026-01-01T00:01:00Z", "## USER 2026-01-01 00:01\nhi"),
-            (30, "2026-01-01T00:02:00Z", "B" * (ctx.HARD + 1)),
-            (40, "2026-01-01T00:03:00Z", "short tail"),
-        ]
-        chunks_open, reached_open = ctx.chunk(events, 0, ended=False)
-        self.assertEqual(len(chunks_open), 3)
-        self.assertEqual(chunks_open[0]["off"], [0, 10])
-        self.assertEqual(chunks_open[1]["off"], [10, 20])
-        self.assertEqual(chunks_open[2]["off"], [20, 30])
-        self.assertEqual(reached_open, 30)
+    def test_chunks_tile_the_events_however_a_session_is_read(self):
+        rng = random.Random(1)
+        for _ in range(300):
+            events = [(k + 1, f"t{k}", rng.choice([None, "x" * rng.randrange(40_000), "## USER hi"])) for k in range(rng.randrange(30))]
+            for ended in (False, True):
+                chunks, reached = ctx.chunk(events, 0, ended)
+                edges = [0] + [c["off"][1] for c in chunks]
+                self.assertEqual([c["off"][0] for c in chunks], edges[:-1])
+                kept = [t for pos, _, t in events if t is not None and pos <= edges[-1]]
+                self.assertEqual("\n".join(c["text"] for c in chunks), "\n".join(kept))
+                again, _ = ctx.chunk([e for e in events if e[0] > reached], reached, True)
+                self.assertEqual(chunks + again, ctx.chunk(events, 0, True)[0])
 
-        chunks_ended, reached_ended = ctx.chunk(events, 0, ended=True)
-        self.assertEqual(len(chunks_ended), 4)
-        self.assertEqual(chunks_ended[3]["off"], [30, 40])
-        self.assertEqual(reached_ended, 40)
+    def test_refs_and_views_partition_the_leaves(self):
+        for l in range(6):
+            for i in range(9):
+                self.assertEqual(ctx.parse_ref(ctx.ref(l, i)), (l, i))
+        for bad in ("", "abc", "-1", "+2", "5+0", "3+x", "2+4", "0+3", "1+1+1", "-1+1"):
+            with self.assertRaises(SystemExit, msg=bad):
+                ctx.parse_ref(bad)
 
-    def test_tree_refs_cover_and_budget_view(self):
-        self.assertEqual(ctx.span(2, 1), (4, 4))
-        self.assertEqual(ctx.parse_ref("4+4"), (2, 1))
-        with self.assertRaises(SystemExit):
-            ctx.parse_ref("2+4")
-        with self.assertRaises(SystemExit):
-            ctx.parse_ref("0+3")
-
-        with tempfile.TemporaryDirectory() as tmp:
+        rng = random.Random(2)
+        for count in range(70):
             p = ctx.Project("demo")
-            p.dir = Path(tmp)
-            p.chunks = [
-                {"i": i, "t0": f"2026-01-0{i+1}T00:00:00Z", "t1": f"2026-01-0{i+1}T01:00:00Z",
-                 "role": "builder", "session": f"sess-{i}", "text": "x" * 200}
-                for i in range(4)
-            ]
-            p.nodes = {
-                (0, 0): "l0", (0, 1): "l1", (0, 2): "l2", (0, 3): "l3",
-                (1, 0): "m0", (1, 1): "m1",
-                (2, 0): "root",
-            }
-            self.assertEqual(ctx.roots(4), [(2, 0)])
-            self.assertEqual(ctx.cover(p, 2, 0), [(2, 0)])
+            p.chunks = [{"t0": "", "t1": "", "role": "builder", "session": "s", "text": ""} for _ in range(count)]
+            p.nodes = {(0, i): "leaf" for i in range(count) if rng.random() < 0.95}
+            for l in range(1, 7):
+                p.nodes |= {(l, i): "node" * l for i in range(count >> l)
+                            if (l - 1, 2 * i) in p.nodes and (l - 1, 2 * i + 1) in p.nodes and rng.random() < 0.95}
+            cost = lambda nodes: sum(len(ctx.line(p, *n)) + 1 for n in nodes)
+            coarsest = ctx.view(p, 0)
+            for budget in (0, 300, 1_000, 10**6):
+                nodes = ctx.view(p, budget)
+                self.assertEqual([s + k for s, n in (ctx.span(*n) for n in nodes) for k in range(n)], list(range(count)))
+                self.assertLessEqual(cost(nodes), max(budget, cost(coarsest)))
 
-            two_branches = ctx.view(p, budget=1000)
-            self.assertEqual(two_branches, [(0, 0), (0, 1), (0, 2), (0, 3)])
+    def test_a_tight_view_keeps_detail_where_the_history_is_newest(self):
+        p = ctx.Project("demo")
+        p.chunks = [{"t0": "", "t1": "", "role": "builder", "session": "s", "text": ""} for _ in range(4)]
+        p.nodes = {(l, i): "text" for l in range(3) for i in range(4 >> l)}
+        newest = [(1, 0), (0, 2), (0, 3)]
+        self.assertEqual(ctx.view(p, sum(len(ctx.line(p, *n)) + 1 for n in newest)), newest)
 
-            # Tight budget expands the newer right subtree before the older left one.
-            tight_budget = sum(len(ctx.line(p, *n)) + 1 for n in [(1, 0), (0, 2), (0, 3)])
-            self.assertEqual(ctx.view(p, budget=tight_budget), [(1, 0), (0, 2), (0, 3)])
+    def test_a_sync_killed_anywhere_loses_and_repeats_nothing(self):
+        texts = [f"message {i} " + "x" * 9_000 for i in range(12)]
+        with project(record(i, t) for i, t in enumerate(texts)) as source:
+            whole = [c["text"] for c in sync(source).chunks]
+        for kept in (0, 1, 5_000, 20_000, None):
+            with project(record(i, t) for i, t in enumerate(texts)) as source:
+                with patch.object(ctx.Project, "save_state", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    sync(source)
+                log = ctx.Project("demo").chunk_log.path
+                log.write_bytes(log.read_bytes()[:kept])
+                p = sync(source)
+                self.assertEqual([c["text"] for c in p.chunks], whole)
+                self.assertEqual([c["i"] for c in ctx.Project("demo").chunk_log.read()], list(range(len(whole))))
+
+    def test_a_session_is_indexed_once_and_its_tail_when_it_ends(self):
+        with project(record(i, "x" * 5_900) for i in range(4)) as source:
+            self.assertEqual(len(sync(source, ended=False).chunks), 1)
+            self.assertEqual(len(sync(source, ended=False).chunks), 1)
+            self.assertEqual(len(sync(source).chunks), 2)
+            self.assertEqual(len(sync(source).chunks), 2)
+
+    def test_grep_finds_exactly_the_lines_that_match(self):
+        with project([record(0, "one error\r\ntwo\nfoo\r\n" + "x" * 3_000)]) as source:
+            p = sync(source)
+            for regex in ("error$", "^foo$", "^two", "absent"):
+                expected = [l for l in p.chunks[0]["text"].splitlines() if re.search(regex, l)]
+                out = io.StringIO()
+                with patch("sys.stdout", out):
+                    ctx.cmd_grep(p, SimpleNamespace(regex=regex, max=5))
+                self.assertEqual([l.strip() for l in out.getvalue().splitlines()[1:]], expected)
 
     def test_extract_json_object_and_parse_dir_map(self):
         reply = 'Here is {not json} and then {"0": "summary text", "1": "more"} tail {ignored'
@@ -106,12 +157,6 @@ class CtxTest(unittest.TestCase):
                 ctx.parse_dir_map(cfg),
                 [["/home/u/with spaces/proj*", "advisor"], ["/opt/repo", "builder"]],
             )
-
-    def test_cmd_hook_ignores_empty_malformed_and_missing_path(self):
-        for payload in ("", "   ", "{bad json", "[]", "{}", '{"transcript_path": ""}'):
-            with patch("sys.stdin", io.StringIO(payload)), patch("subprocess.Popen") as popen:
-                ctx.cmd_hook(None, SimpleNamespace())
-                popen.assert_not_called()
 
     def test_agy_events_missing_timestamp_and_pending_status(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,7 +182,6 @@ class CtxTest(unittest.TestCase):
             self.assertIn("world", events[1][2])
 
     def test_role_of_byte_prefilter_and_claude_events_skip(self):
-        import json as _json
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "sess.jsonl"
             lines = [
@@ -148,109 +192,53 @@ class CtxTest(unittest.TestCase):
                 {"type": "agent-name", "agentName": "advisor: main"},
                 {"type": "system", "timestamp": "2026-01-01T00:01:00Z"},
             ]
-            p.write_text("\n".join(_json.dumps(x) for x in lines) + "\n")
+            p.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
             self.assertEqual(ctx.role_of(p), "advisor")
             evs = list(ctx.claude_events(p, 0))
             self.assertEqual(len(evs), 1)
             self.assertIn("## USER", evs[0][2])
 
             p2 = Path(tmp) / "bg.jsonl"
-            p2.write_text(_json.dumps(lines[1] | {"sessionKind": "bg"}) + "\n")
+            p2.write_text(json.dumps(lines[1] | {"sessionKind": "bg"}) + "\n")
             self.assertEqual(ctx.role_of(p2), "builder")
 
-    def test_agy_sessions_cache_invalidation_and_idle_transition(self):
-        import os as _os
+    def test_an_agy_session_is_reread_only_when_its_role_or_idleness_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            agy_dir = root / "agy"
-            agy_dir.mkdir()
-            db = agy_dir / "abc.db"
-            con = sqlite3.connect(db)
-            con.execute("CREATE TABLE trajectory_metadata_blob (data BLOB)")
-            con.execute("INSERT INTO trajectory_metadata_blob VALUES (?)", (_pb_field(1, _pb_field(1, b"file:///repo/proj")),))
-            con.execute("CREATE TABLE steps (idx INTEGER, status INTEGER, step_payload BLOB)")
-            con.commit()
-            con.close()
-
-            proj_dir = root / "ctx_proj"
-            proj_dir.mkdir()
-            (proj_dir / "agy-dirs").write_text("/repo/proj builder\n")
+            db = Path(tmp) / "abc.db"
+            with contextlib.closing(sqlite3.connect(db)) as con, con:
+                con.execute("CREATE TABLE trajectory_metadata_blob (data BLOB)")
+                con.execute("INSERT INTO trajectory_metadata_blob VALUES (?)", (_pb_field(1, _pb_field(1, b"file:///repo/proj")),))
             p = ctx.Project("demo")
-            p.dir = proj_dir
-            p.state = {}
+            p.dir, p.seen = Path(tmp), {}
+            written = os.stat(db).st_mtime
 
-            with patch.object(ctx, "AGY", agy_dir), patch("time.time", return_value=_os.stat(db).st_mtime + 10):
-                first = list(ctx.agy_sessions(p))
-                self.assertEqual(len(first), 1)
-                self.assertFalse(first[0][3])
-                p.state.setdefault("agy_cache", {})[first[0][0]] = first[0][4]
+            def look(dirs, age):
+                (p.dir / "agy-dirs").write_text(dirs)
+                with patch.object(ctx, "AGY", Path(tmp)), patch("time.time", return_value=written + age):
+                    [(src, _, role, done, signature)] = ctx.agy_sessions(p)
+                changed = p.seen.get(src) != signature
+                p.seen[src] = signature
+                return role, done, changed
 
-                # Unchanged sig, role, and active status -> skipped.
-                self.assertEqual(list(ctx.agy_sessions(p)), [])
+            self.assertEqual(look("/repo/proj builder", 10), ("builder", False, True))
+            with patch.object(ctx, "connect", side_effect=AssertionError("the directory is already known")):
+                self.assertEqual(look("/repo/proj builder", 20), ("builder", False, False))
+                self.assertEqual(look("/repo/* advisor", 20), ("advisor", False, True))
+                self.assertEqual(look("/repo/* advisor", ctx.IDLE + 1), ("advisor", True, True))
+                self.assertEqual(look("/elsewhere advisor", ctx.IDLE + 1), (None, True, True))
 
-                # Changing agy-dirs takes effect without touching SQLite.
-                (proj_dir / "agy-dirs").write_text("/repo/proj advisor\n")
-                reassigned = list(ctx.agy_sessions(p))
-                self.assertEqual(len(reassigned), 1)
-                self.assertEqual(reassigned[0][1], "advisor")
-                p.state["agy_cache"][reassigned[0][0]] = reassigned[0][4]
+    def test_zoom_shows_a_nodes_children_and_a_leafs_transcript(self):
+        with project(record(i, f"message {i} " + "x" * 8_000) for i in range(12)) as source:
+            p = sync(source)
+            p.append_nodes({(0, i): f"leaf {i}" for i in range(4)} | {(1, 0): "left", (1, 1): "right"})
 
-            # Crosses IDLE without file modification -> yielded again as done=True!
-            with patch.object(ctx, "AGY", agy_dir), patch("time.time", return_value=_os.stat(db).st_mtime + ctx.IDLE + 10):
-                transitioned = list(ctx.agy_sessions(p))
-                self.assertEqual(len(transitioned), 1)
-                self.assertTrue(transitioned[0][3])
-                p.state["agy_cache"][transitioned[0][0]] = transitioned[0][4]
+            def zoom(ref, full=False):
+                out = io.StringIO()
+                with patch("sys.stdout", out):
+                    ctx.cmd_zoom(ctx.Project("demo"), SimpleNamespace(ref=ref, full=full))
+                return out.getvalue()
 
-                # Touch mtime -> invalidated and yielded again.
-                _os.utime(db, None)
-                updated = list(ctx.agy_sessions(p))
-                self.assertEqual(len(updated), 1)
-
-    def test_cmd_zoom_and_grep_streaming_and_large_view(self):
-        import json as _json
-        with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(ctx, "DATA", Path(tmp)):
-                p = ctx.Project("demo")
-                p.dir.mkdir(parents=True, exist_ok=True)
-                chunks = [
-                    {"i": i, "t0": f"2026-01-{(i % 28) + 1:02d}T00:00:00Z", "t1": f"2026-01-{(i % 28) + 1:02d}T01:00:00Z",
-                     "role": "builder" if i % 2 == 0 else "advisor", "session": f"sess-{i}", "src": f"/tmp/{i}.jsonl",
-                     "off": [0, 10], "text": f"alpha {i}\nneedle_here {i}\nomega"}
-                    for i in range(16)
-                ]
-                p.chunks_path.write_text("\n".join(_json.dumps(c) for c in chunks) + "\n")
-                p.chunks = chunks
-                p.nodes = {(0, i): f"leaf {i}" for i in range(16)}
-                for l in (1, 2, 3, 4):
-                    for i in range(16 >> l):
-                        p.nodes[(l, i)] = f"node {l}.{i}"
-                p.nodes_path.write_text("\n".join(_json.dumps({"l": l, "i": i, "text": t}) for (l, i), t in p.nodes.items()) + "\n")
-
-                # cmd_zoom on leaf does not call load_nodes; cmd_zoom on parent loads nodes and chunk slice.
-                buf = io.StringIO()
-                with patch("sys.stdout", buf), patch.object(p, "load_nodes", side_effect=AssertionError("should not load nodes")):
-                    ctx.cmd_zoom(p, SimpleNamespace(ref="3+1", full=False))
-                self.assertIn("needle_here 3", buf.getvalue())
-
-                buf2 = io.StringIO()
-                with patch("sys.stdout", buf2):
-                    ctx.cmd_zoom(p, SimpleNamespace(ref="0+4", full=False))
-                self.assertIn("[0+2]", buf2.getvalue())
-                self.assertIn("[2+2]", buf2.getvalue())
-
-                buf3 = io.StringIO()
-                with patch("sys.stdout", buf3):
-                    ctx.cmd_grep(p, SimpleNamespace(regex="needle_here (2|11)$", max=5))
-                self.assertIn("[2+1]", buf3.getvalue())
-                self.assertIn("[11+1]", buf3.getvalue())
-
-                # Compare heap view() against brute-force reference on 16 nodes.
-                p.load()
-                for budget in (100, 300, 700, 1200, 5000):
-                    got = ctx.view(p, budget)
-                    covered = [idx for l, i in got for idx in range(i << l, (i + 1) << l)]
-                    self.assertEqual(covered, list(range(16)))
-                    total = sum(len(ctx.line(p, *n)) + 1 for n in got)
-                    if len(got) > 1:
-                        self.assertLessEqual(total, budget)
+            self.assertRegex(zoom("0+4"), r"(?s)\[0\+2\].*left.*\[2\+2\].*right")
+            self.assertIn("message 9", zoom("3"))
+            self.assertNotIn("x" * 8_000, zoom("3"))
+            self.assertEqual(zoom("3", full=True).count("x" * 8_000), 3)
