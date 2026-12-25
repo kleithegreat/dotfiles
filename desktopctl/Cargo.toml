@@ -4,16 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", features = ["clock"] }
 clap = { version = "4.5", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false }
-getrandom = "0.3"
+getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
 owly-airdrop = { path = ".owly/crates/owly-airdrop", features = ["mdns"] }
 percent-encoding = "2"
-rusqlite = "0.37"
+rusqlite = "0.44"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
@@ -37,4 +37,4 @@ lto = "thin"
 codegen-units = 1
 
 [dev-dependencies]
-toml = { version = "0.9", default-features = false, features = ["parse", "std", "serde"] }
+toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }

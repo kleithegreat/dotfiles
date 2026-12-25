@@ -12,16 +12,16 @@
 }:
 
 let
-  version = "0.3.47";
+  version = "0.3.52";
 
   cliSrc = fetchurl {
     url = "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev/cli%40${version}/magnitude-cli-only-linux-x64-gnu.tar.gz";
-    hash = "sha256-SLuN+jFfzbH5HWtpH86PS/cj4HC24FWhxXDD0myZbvg=";
+    hash = "sha256-tYZIZXAx9Na7scLzL3sx8pBcV6Z4lm7i9tVYx64M/qw=";
   };
 
   icnSrc = fetchurl {
     url = "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev/cli%40${version}/magnitude-icn-base-linux-x64-gnu.tar.gz";
-    hash = "sha256-rJmigN0lEFWGWC0RcHrj3Iv3P0dHTwM5kCo5mZnv338=";
+    hash = "sha256-tuqcvMb1GB4GiTPEPsZshLXH7qv9DdSmgRWn5G9Pamk=";
   };
 
   runtimeLibs = [

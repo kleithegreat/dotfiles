@@ -139,6 +139,11 @@ working, which hides this.
   host compiler requirement. Run a JIT kernel with an empty `TRITON_CACHE_DIR`:
   the bundled `ptxas` handles GPU code, but the Python driver needs a C compiler
   on `PATH` before the first launch.
+- comfy-kitchen's CUTLASS kernels take 1–3 GB per compiler, so at default
+  cores the laptop OOMs with a generic "CMake build failed"; the kill is only
+  in the kernel log. Build a bump with `--cores 4`.
+- Its source needs submodules. A hash from `nix flake prefetch` has none, and
+  Nix accepts it from the store, then fails on a missing `cute/tensor.hpp`.
 
 ### MGLRU `min_ttl_ms` is the working-set protection
 There are no LE9-style `vm.*` knobs to find. Don't lower `vm.swappiness` from

@@ -7,7 +7,7 @@ use serde::Serialize;
 
 const DAY: i64 = 24 * 3600;
 const LEVEL_BARS: i64 = 96;
-const APPS: usize = 8;
+const APPS: i64 = 8;
 
 /// UPower states that mean the charger is connected: charging, fully charged,
 /// and held by the charge limit.

@@ -37,6 +37,9 @@ Open issues and pending validations. Delete entries when resolved.
       `nvidia-powerd` always and drop the follower's gate.
 - [ ] Desktop heater: toggle Heater mode from the Power pane and confirm
       Quickshell menus stay responsive while both miners run.
+- [ ] AirDrop crypto: rustls deprecated its `ring` provider, so desktopctl
+      builds with a warning. Moving to `aws_lc_rs` needs a transfer in each
+      direction with a real Apple device.
 - [ ] AirPods (`docs/airpods.md`), after a reboot with Bluetooth turned on
       only after login: bluetoothd's journal has no `Failed to Add Adv
       Patterns Monitor`. An unpaired case raises Connect when
