@@ -212,6 +212,14 @@ class OutdatedTest(unittest.TestCase):
         ]
         self.assertEqual(outdated.repology_check(steam_rows, "steam", "1.0.0.87"), ("current", None))
 
+        ahead_rows = [
+            {"repo": "nix_unstable", "srcname": "vscode", "version": "1.151.0", "status": "outdated"},
+            {"repo": "arch", "srcname": "vscode", "version": "1.151.1", "status": "newest"},
+        ]
+        self.assertEqual(outdated.repology_check(ahead_rows, "vscode", "1.150.0"), ("behind", "1.151.1"))
+        ahead_rows[0].update(version="1.151.1", status="newest")
+        self.assertEqual(outdated.repology_check(ahead_rows, "vscode", "1.150.0"), ("behind", "1.151.1"))
+
         discord_rows = [
             {"repo": "nix_unstable", "srcname": "discord", "version": "1.0.173", "status": "unique"}
         ]
@@ -445,6 +453,9 @@ class OutdatedTest(unittest.TestCase):
             outdated.Report(repo_unchecked=[outdated.Unchecked("foo", "1.0", "err")]).exit_code,
             1,
         )
+        for days, code in ((0, 0), (1, 1)):
+            moved = outdated.Finding("nixpkgs-master", "52e9b487f7", "ed7501743a", days=days, kind="input")
+            self.assertEqual(outdated.Report(repo_behind=[moved]).exit_code, code)
 
 
 if __name__ == "__main__":

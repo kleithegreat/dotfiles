@@ -119,9 +119,9 @@ Rules about how to run things here, mostly earned by wasting time.
 - A dirty flake only sees *tracked* files. `git add` new files before any
   `nix eval`, or they are invisible and the error will not say so.
 - "Update everything" means `nix run .#outdated`, which exits 0 only when every
-  pin in this repo is current. Fix what it lists under "Repo pins", run it
-  again, and name whatever is left and why. `nix flake update` alone moves only
-  the inputs that track a branch.
+  pin in this repo is current (an input locked within a day passes). Fix what it
+  lists under "Repo pins", run it again, and name whatever is left and why.
+  `nix flake update` alone moves only the inputs that track a branch.
 - That report also lists what nixpkgs holds back; include it in the reply. If
   `master` has the newer version, `overlays/nixpkgs-master.nix` can take it.
 - A package it names under "No upstream recorded" or as unchecked gets a

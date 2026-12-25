@@ -175,7 +175,9 @@ class Report:
 
     @property
     def exit_code(self) -> int:
-        return 1 if (self.repo_behind or self.repo_unchecked) else 0
+        # nixpkgs master moves every few minutes, so an input locked today passes.
+        stale = [r for r in self.repo_behind if not (r.kind == "input" and r.days == 0)]
+        return 1 if (stale or self.repo_unchecked) else 0
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -297,11 +299,14 @@ def repology_check(rows: list[dict], srcname: str, installed: str) -> tuple[str,
         for r in rows
         if r.get("repo") == "nix_unstable"
         and r.get("srcname") == srcname
-        and version_key(r["version"])[:2] == version_key(installed)[:2]
+        and version_key(r["version"])[:2] >= version_key(installed)[:2]
     ]
     if not matched:
         return "unmatched", None
-    if any(r.get("status") == "newest" for r in matched):
+    if any(
+        r.get("status") == "newest" and version_key(r["version"]) <= version_key(installed)
+        for r in matched
+    ):
         return "current", None
     if all(r.get("status") == "legacy" for r in matched):
         major = version_key(installed)[0]
@@ -487,6 +492,10 @@ def page_github(
     return reached()
 
 
+def lock_age(locked: dict) -> int:
+    return int(time.time() - locked["lastModified"]) // 86400
+
+
 def check_inputs(locks: dict) -> tuple[list[Finding], list[Unchecked]]:
     nodes = locks["nodes"]
     direct = sorted(
@@ -514,7 +523,10 @@ def check_inputs(locks: dict) -> tuple[list[Finding], list[Unchecked]]:
                 unchecked.append(Unchecked(name, locked["rev"][:10], reason, kind="input"))
             elif sha != locked["rev"]:
                 behind.append(
-                    Finding(name, locked["rev"][:10], sha[:10], note=f"tracks {ref}", kind="input")
+                    Finding(
+                        name, locked["rev"][:10], sha[:10],
+                        days=lock_age(locked), note=f"tracks {ref}", kind="input",
+                    )
                 )
         elif orig["type"] == "github":
             gh_inputs.append((name, locked, orig))
@@ -558,7 +570,10 @@ def check_inputs(locks: dict) -> tuple[list[Finding], list[Unchecked]]:
                 )
             elif head != locked["rev"]:
                 behind.append(
-                    Finding(name, locked["rev"][:10], head[:10], note=f"tracks {ref or 'HEAD'}", kind="input")
+                    Finding(
+                        name, locked["rev"][:10], head[:10],
+                        days=lock_age(locked), note=f"tracks {ref or 'HEAD'}", kind="input",
+                    )
                 )
         elif raw.get("tag"):
             match = re.match(r"^(.*?)(\d.*)$", ref)
