@@ -193,6 +193,7 @@ in
   home.sessionVariables = {
     BROWSER = "helium";
     PAGER = "less";
+    CLAUDE_CODE_SHELL = lib.getExe pkgs.bashInteractive;
 
     GOPATH = "${config.xdg.dataHome}/go";
 
