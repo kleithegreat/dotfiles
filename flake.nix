@@ -127,6 +127,7 @@
           inherit (pkgs)
             desktopctl
             helium
+            outdated
             snappy-switcher
             ;
         };

@@ -50,6 +50,7 @@ in
   });
   nerd-font-patched = final.callPackage ../pkgs/nerd-font-patched { };
   neuwaita = final.callPackage ../pkgs/neuwaita { };
+  outdated = final.callPackage ../pkgs/outdated { };
   pi-subagents = final.callPackage ../pkgs/pi-subagents { };
   # Windows opened while the shell starts keep their workspace (docs/quickshell.md).
   quickshell = prev.quickshell.overrideAttrs (old: {

@@ -5,4 +5,5 @@ tree-sitter.buildGrammar {
   version = "2.0.40";
   src = ./.;
   generate = true;
+  meta.changelog = "https://github.com/bendlang/bend/releases";
 }

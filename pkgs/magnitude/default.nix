@@ -78,6 +78,7 @@ stdenvNoCC.mkDerivation {
   meta = {
     description = "Local LLM inference engine and server with dynamic VRAM/RAM/SSD expert tiering";
     homepage = "https://magnitude.dev";
+    changelog = "https://github.com/magnitudedev/magnitude/releases";
     license = [
       lib.licenses.asl20
       lib.licenses.unfreeRedistributable

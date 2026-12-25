@@ -34,10 +34,15 @@ let
     };
 
   upstreamPlugins = inputs.hyprland-plugins.packages.${system};
+
+  hyprexpo = final.optimize.cc (final.callPackage ../pkgs/hyprland-plugins/hyprexpo {
+    inherit hyprland;
+    hyprlandPlugins = pluginHelpers;
+  });
 in
 {
   hypr = {
-    inherit hyprland;
+    inherit hyprland hyprexpo;
 
     portal = final.optimize.cc (
       (inputs.hyprland.packages.${system}.xdg-desktop-portal-hyprland.override {
@@ -55,10 +60,7 @@ in
           inherit hyprland;
           hyprlandPlugins = pluginHelpers;
         }))
-        (final.optimize.cc (final.callPackage ../pkgs/hyprland-plugins/hyprexpo {
-          inherit hyprland;
-          hyprlandPlugins = pluginHelpers;
-        }))
+        hyprexpo
       ];
     };
   };

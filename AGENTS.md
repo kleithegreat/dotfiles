@@ -118,9 +118,17 @@ Rules about how to run things here, mostly earned by wasting time.
   store, `desktopctl/target/` included, which is thousands of files.
 - A dirty flake only sees *tracked* files. `git add` new files before any
   `nix eval`, or they are invisible and the error will not say so.
+- "Update everything" means `nix run .#outdated`, which exits 0 only when every
+  pin in this repo is current. Fix what it lists under "Repo pins", run it
+  again, and name whatever is left and why. `nix flake update` alone moves only
+  the inputs that track a branch.
+- That report also lists what nixpkgs holds back; include it in the reply. If
+  `master` has the newer version, `overlays/nixpkgs-master.nix` can take it.
+- A package it names under "No upstream recorded" or as unchecked gets a
+  `meta.changelog` pointing at its GitHub releases, if it has any.
 - Run checks before finishing changes in a subtree:
   - `nix develop --command cargo test --manifest-path desktopctl/Cargo.toml` (`nix develop` links `desktopctl/.owly`)
-  - `python3 -m unittest discover --start-directory pkgs/ctx`
+  - `python3 -m unittest discover --start-directory pkgs/ctx` (likewise `pkgs/outdated`)
   - `qmllint -I .qml-modules -I /etc/profiles/per-user/$USER/lib/qt-6/qml` on absolute paths under `config/quickshell/`, after `nix develop` generates `.qml-modules`
   - `ghostty +validate-config --config-file=config/ghostty/config`
 - A refactor that is supposed to change nothing must not move

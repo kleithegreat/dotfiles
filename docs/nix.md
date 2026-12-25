@@ -56,8 +56,7 @@ whose codex or anki build failed, and the cache never gets those paths. Look
 the job up under `hydra.nixos.org/job/nixos/unstable/nixpkgs.<name>.x86_64-linux`;
 if a later eval built it, `nix flake lock --override-input nixpkgs
 github:NixOS/nixpkgs/<that rev>` keeps `nixos-unstable` in `flake.nix` and the
-next plain update moves past it. opencode is the exception: Hydra rejects it
-every time with "Output size limit exceeded", so it always builds here.
+next plain update moves past it.
 
 ### Laptop Kconfig parent trims need child-symbol unsets
 Disabling a parent (Nouveau, Hyper-V DRM, AMD SEV) orphans nixpkgs' mandatory
