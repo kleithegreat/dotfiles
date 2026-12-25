@@ -12,7 +12,8 @@
   empty = "no overrides").
 - Not in the repo: theming writes `colors.lua`, `appearance-theme.lua`,
   `cursor-theme.lua` (and hyprlang `colors.conf` for hyprlock); `desktopctl
-  hypr` writes `input-runtime.lua` and `displays-runtime.lua`; Home Manager
+  hypr` writes `input-runtime.lua` and `displays-runtime.lua`; its daemon
+  writes `power-runtime.lua` ([[laptop-power]]); Home Manager
   picks `monitors.lua`, `env-host.lua`, `input-devices.lua` and
   `autostart-host.lua` from `hosts/<host>/`, with fallbacks that boot on any
   host. Host files carry only GPU env and host-only settings.
@@ -56,8 +57,8 @@ stdout. Config (`hl.config`, `hl.monitor`, `hl.workspace_rule`) goes through
   positioning a window on another workspace focuses that workspace. Only the
   silent workspace move leaves the view alone ([[session-restore]]).
 - `hl.monitor` needs `disabled = false` spelled out to re-enable an output. A
-  reload re-enables the lid-shut laptop panel, hence `lid-switch sync` in the
-  laptop autostart.
+  reload re-enables the lid-shut laptop panel, hence `lid-switch sync` after
+  every reload in the laptop autostart.
 
 ### A partial `hl.monitor` merges via `eval` and *resets* in a config file
 In a file it is a second rule and every unnamed field takes its default —

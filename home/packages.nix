@@ -100,12 +100,10 @@
     discord
     obsidian
     slack
-    thunderbird
     obs-studio
     zathura
     libreoffice
     vscode
-    antigravity-ide
     comfyui
     (helium.override {
       commandLineArgs = [
@@ -129,8 +127,6 @@
     tor-browser
     fstl
     anki
-    gimp
-    krita
     prismlauncher
     qbittorrent
     telegram-desktop
@@ -174,7 +170,6 @@
     kcharselect
     isoimagewriter
     kompare
-    kdenlive
     krdc
   ]);
 }

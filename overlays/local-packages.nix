@@ -1,6 +1,15 @@
 { inputs }:
 
-final: prev: {
+final: prev:
+let
+  # opencv4Full adds VTK and OCR models for preview windows alone.
+  withPlainOpencv = package: package.override (old: {
+    python3 = old.python3.override {
+      packageOverrides = _: pyprev: { opencv4Full = pyprev.opencv4; };
+    };
+  });
+in
+{
   # Remote SSH file drop and Ctrl+Shift+V image-paste fallback (docs/desktopctl.md).
   alacritty = prev.alacritty.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ../patches/alacritty/ssh-bridge-drop-and-image-paste.patch ];
@@ -19,11 +28,13 @@ final: prev: {
     craneLib = inputs.crane.mkLib final;
   };
   helium = final.callPackage ../pkgs/helium { };
+  howdy = withPlainOpencv prev.howdy;
   kernelPackagesExtensions = prev.kernelPackagesExtensions ++ [
     (kfinal: kprev: { gpu-unlock = kfinal.callPackage ../pkgs/gpu-unlock { }; })
   ];
   laptop-panel-edid = final.callPackage ../pkgs/laptop-panel-edid { };
   linux-devmgmt = final.callPackage ../pkgs/linux-devmgmt { };
+  linux-enable-ir-emitter = withPlainOpencv prev.linux-enable-ir-emitter;
   mactahoe-icon-theme = final.callPackage ../pkgs/mactahoe-icon-theme { };
   magnitude = final.callPackage ../pkgs/magnitude { };
   magnitude-tray = final.callPackage ../pkgs/magnitude-tray { };
@@ -51,6 +62,10 @@ final: prev: {
       patches = (old.patches or [ ]) ++ [ ../patches/sddm/sddm-helper-signal-is-not-auth-error.patch ];
     });
   });
+  # The one scheduler the laptop runs, out of the twenty-odd built together.
+  scx-lavd = final.runCommand "scx-lavd" { passthru.schedulers = [ "scx_lavd" ]; } /* bash */ ''
+    install -D --target-directory="$out/bin" ${final.lib.getExe' final.scx.rustscheds "scx_lavd"}
+  '';
   sddm-theme = final.callPackage ../pkgs/sddm-theme { };
   sf-pro = final.callPackage ../pkgs/sf-pro { };
   snappy-switcher = final.callPackage ../pkgs/snappy-switcher { };

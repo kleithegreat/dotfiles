@@ -112,6 +112,20 @@ in
     preInstall = "find intel-ucode -type f ! -name 06-9a-03 -delete";
   };
 
+  # Three quarters of it is for drivers this kernel does not build (docs/nix.md).
+  nixpkgs.overlays = [
+    (_: prev: {
+      linux-firmware = prev.linux-firmware.overrideAttrs {
+        postInstall = /* bash */ ''
+          cd "$out/lib/firmware"
+          rm --recursive amdgpu ath10k ath11k ath12k bnx2x cxgb4 dpaa2 liquidio libertas \
+            mellanox mrvl netronome nvidia qcom qed radeon ti-connectivity xe
+          find . -xtype l -delete
+        '';
+      };
+    })
+  ];
+
   fileSystems."/".device = "/dev/disk/by-uuid/b570af09-b288-4994-8373-f87cbe7ec964";
   fileSystems."/boot/efi".device = "/dev/disk/by-uuid/D85B-8832";
 
@@ -153,11 +167,10 @@ in
 
   nix.settings.max-jobs = 2;
 
-  powerManagement.powertop.enable = true;
-
-  # Touchpad PM pin (docs/laptop-hardware.md), colon-free GPU names (docs/nvidia.md), readable Fn-lock (docs/desktopctl.md).
+  # Runtime PM for PCI but the touchpad's controller (docs/laptop-hardware.md), colon-free GPU names (docs/nvidia.md), readable Fn-lock (docs/desktopctl.md).
   services.udev.extraRules = /* udev */ ''
-    ACTION=="add|change", SUBSYSTEM=="pci", KERNEL=="0000:00:15.1", ATTR{power/control}="on"
+    ACTION=="add", SUBSYSTEM=="pci", ATTR{power/control}="auto"
+    ACTION!="remove", SUBSYSTEM=="pci", KERNEL=="0000:00:15.1", ATTR{power/control}="on"
     SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNEL=="card[0-9]*", SUBSYSTEMS=="pci", DRIVERS=="i915", SYMLINK+="dri/intel-gpu"
     SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNEL=="card[0-9]*", SUBSYSTEMS=="pci", DRIVERS=="nvidia", SYMLINK+="dri/nvidia-gpu"
     ACTION=="add", SUBSYSTEM=="firmware-attributes", KERNEL=="dell-wmi-sysman", TAG+="systemd", ENV{SYSTEMD_WANTS}+="fn-lock-readable.service"
@@ -174,10 +187,17 @@ in
     };
   };
 
-  # Must hang off powertop.service itself; see docs/laptop-hardware.md.
-  powerManagement.powertop.postStart = /* bash */ ''
-    echo on > /sys/bus/pci/devices/0000:00:15.1/power/control
-  '';
+  # Fewer periodic wakeups: no lockup detector, and dirty pages flushed every 15 s rather than 5.
+  boot.kernel.sysctl = {
+    "kernel.nmi_watchdog" = 0;
+    "vm.dirty_writeback_centisecs" = 1500;
+  };
+
+  # On trial (TODO.md): the root SSD's model has reports of dropping off the bus; see docs/laptop-power.md.
+  specialisation.ssd-link-power.configuration = {
+    boot.loader.grub.configurationName = "SSD link power saving";
+    boot.kernelParams = [ "pcie_aspm=force" ];
+  };
 
   # ── Power profiles ──────────────────────────────────────────
   # Everything here follows power-profiles-daemon; see docs/laptop-power.md.
@@ -187,7 +207,37 @@ in
       default_sched = "scx_lavd";
       scheds.scx_lavd.auto_mode = [ "--autopower" ];
     };
+    schedsPackages = [ pkgs.scx-lavd ];
   };
+
+  # One write per plug or unplug, so a profile picked by hand lasts until the next.
+  systemd.services.power-source-profile = {
+    description = "Pick the power profile for the power source";
+    wantedBy = [ "power-profiles-daemon.service" ];
+    after = [ "power-profiles-daemon.service" "upower.service" ];
+    path = [ pkgs.glib config.services.power-profiles-daemon.package ];
+    serviceConfig.Restart = "always";
+    script = /* bash */ ''
+      # UPower signals device and lid changes here too, hence the comparison.
+      previous=
+      gdbus monitor --system \
+        --dest org.freedesktop.UPower \
+        --object-path /org/freedesktop/UPower |
+        while read -r _; do
+          on_battery="$(busctl get-property org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery)" || continue
+          [[ "$on_battery" != "$previous" ]] || continue
+          case "$on_battery" in
+            "b true") powerprofilesctl set power-saver ;;
+            "b false") powerprofilesctl set performance ;;
+          esac
+          previous="$on_battery"
+        done
+    '';
+  };
+
+  # Dynamic Boost's daemon can keep the dGPU awake, so only `performance` runs it; see docs/nvidia.md.
+  hardware.nvidia.dynamicBoost.enable = true;
+  systemd.services.nvidia-powerd.wantedBy = lib.mkForce [ ];
 
   systemd.services.power-profile-follower = {
     description = "Apply the power-profile settings power-profiles-daemon does not own";
@@ -200,12 +250,13 @@ in
       apply() {
         # 115 W is the firmware's PL1; the lower of MMIO and MSR applies, so MMIO alone caps.
         case "$(powerprofilesctl get)" in
-          power-saver) pl1=15000000 boost=0 ;;
-          balanced) pl1=115000000 boost=0 ;;
-          performance) pl1=115000000 boost=1 ;;
+          power-saver) pl1=15000000 boost=0 gpu_boost=stop ;;
+          balanced) pl1=115000000 boost=0 gpu_boost=stop ;;
+          performance) pl1=115000000 boost=1 gpu_boost=start ;;
         esac
         echo "$pl1" > /sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw
         echo "$boost" > /sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost
+        systemctl --no-block "$gpu_boost" nvidia-powerd.service
       }
 
       # Every line, the subscription's first included, re-applies idempotently.
@@ -330,6 +381,18 @@ in
   programs.captive-browser = {
     enable = true;
     interface = "wlp0s20f3";
+    # The module's default is all of Chromium. By name: the installed Helium is a per-user override.
+    browser = lib.strings.concatStringsSep " " [
+      ''env XDG_CONFIG_HOME="$PREV_CONFIG_HOME"''
+      "helium"
+      "--user-data-dir=\${XDG_DATA_HOME:-$HOME/.local/share}/helium-captive"
+      ''--proxy-server="socks5://$PROXY"''
+      ''--proxy-bypass-list="<-loopback>"''
+      "--no-first-run"
+      "--new-window"
+      "--incognito"
+      "http://cache.nixos.org/"
+    ];
   };
 
   environment.systemPackages = [ pkgs.libsmbios ];

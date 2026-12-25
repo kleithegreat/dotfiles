@@ -17,25 +17,6 @@ let
         recursive = true;
       }
     );
-  # VS Code and its forks spawn through Hyprland so the window lands on the active workspace.
-  vscodeEntry = { name, command, icon, wmClass }: {
-    inherit name icon;
-    comment = "Code Editing. Redefined.";
-    genericName = "Text Editor";
-    exec = "${lib.getExe pkgs.optimized.desktopctl} hypr exec ${command} %F";
-    categories = [ "Utility" "TextEditor" "Development" "IDE" ];
-    startupNotify = true;
-    settings = {
-      Keywords = "vscode";
-      StartupWMClass = wmClass;
-      Version = "1.5";
-    };
-    actions.new-empty-window = {
-      name = "New Empty Window";
-      inherit icon;
-      exec = "${lib.getExe pkgs.optimized.desktopctl} hypr exec ${command} --new-window %F";
-    };
-  };
   hostHyprFile = file: fallback:
     let
       path = "${dotfilesPath}/hosts/${host.name}/${file}";
@@ -44,30 +25,6 @@ let
 
   # Duplicates in "Open With"; GTK4's all-apps list ignores `NoDisplay`, not `Hidden`.
   hiddenDesktopFiles = [
-    "krita_brush.desktop"
-    "krita_csv.desktop"
-    "krita_exr.desktop"
-    "krita_gif.desktop"
-    "krita_heif.desktop"
-    "krita_heightmap.desktop"
-    "krita_jp2.desktop"
-    "krita_jpeg.desktop"
-    "krita_jxl.desktop"
-    "krita_kra.desktop"
-    "krita_krz.desktop"
-    "krita_ora.desktop"
-    "krita_pdf.desktop"
-    "krita_png.desktop"
-    "krita_psd.desktop"
-    "krita_qimageio.desktop"
-    "krita_raw.desktop"
-    "krita_rgbe.desktop"
-    "krita_spriter.desktop"
-    "krita_svg.desktop"
-    "krita_tga.desktop"
-    "krita_tiff.desktop"
-    "krita_webp.desktop"
-    "krita_xcf.desktop"
     "org.pwmt.zathura-cb.desktop"
     "org.pwmt.zathura-djvu.desktop"
     "org.pwmt.zathura-pdf-mupdf.desktop"
@@ -124,18 +81,30 @@ in
       config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/repos/dotfiles/config/nvim/spell";
   };
 
-  xdg.desktopEntries.code = vscodeEntry {
-    name = "Visual Studio Code";
-    command = "code";
-    icon = "vscode";
-    wmClass = "Code";
-  };
-  xdg.desktopEntries.antigravity-ide = vscodeEntry {
-    name = "Antigravity IDE";
-    command = "antigravity-ide";
-    icon = "antigravity-ide";
-    wmClass = "Antigravity IDE";
-  };
+  # Spawns through Hyprland so the window lands on the active workspace.
+  xdg.desktopEntries.code =
+    let
+      open = "${lib.getExe pkgs.optimized.desktopctl} hypr exec code";
+    in
+    {
+      name = "Visual Studio Code";
+      icon = "vscode";
+      comment = "Code Editing. Redefined.";
+      genericName = "Text Editor";
+      exec = "${open} %F";
+      categories = [ "Utility" "TextEditor" "Development" "IDE" ];
+      startupNotify = true;
+      settings = {
+        Keywords = "vscode";
+        StartupWMClass = "Code";
+        Version = "1.5";
+      };
+      actions.new-empty-window = {
+        name = "New Empty Window";
+        icon = "vscode";
+        exec = "${open} --new-window %F";
+      };
+    };
 
   xdg.mimeApps = {
     enable = true;
@@ -160,7 +129,6 @@ in
       "video/x-msvideo" = "org.kde.haruna.desktop";
       "video/webm" = "org.kde.haruna.desktop";
       "text/plain" = "org.gnome.gedit.desktop";
-      "x-scheme-handler/mailto" = "thunderbird.desktop";
       "x-scheme-handler/terminal" = "Alacritty.desktop";
     };
   };

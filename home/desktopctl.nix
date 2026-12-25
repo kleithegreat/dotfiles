@@ -110,6 +110,7 @@
     # Empty is the "no overrides" state the Lua appliers expect.
     touch "$HOME/.config/hypr/input-runtime.lua"
     touch "$HOME/.config/hypr/displays-runtime.lua"
+    touch "$HOME/.config/hypr/power-runtime.lua"
     # Sync writes dconf. A private bus only before login: beside a live dconf-service its writes are lost.
     if [[ -v DBUS_SESSION_BUS_ADDRESS ]]; then
       desktopctl theme sync

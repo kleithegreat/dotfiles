@@ -5,7 +5,6 @@ let
   allowedUnfreePackageNames = [
     # Applications — home.packages
     "antigravity-cli"
-    "antigravity-ide"
     "apple_cursor"
     "bambu-studio"
     "claude-code"
@@ -311,7 +310,12 @@ in
   environment.sessionVariables.NIXOS_OZONE_WL = "1";
   environment.sessionVariables.HYPR_PLUGIN_DIR = pkgs.hypr.pluginDir;
 
-  documentation.dev.enable = true;
+  # Man pages only.
+  documentation = {
+    dev.enable = true;
+    doc.enable = false;
+    info.enable = false;
+  };
 
   time.timeZone = "America/New_York";
   i18n.defaultLocale = "en_US.UTF-8";

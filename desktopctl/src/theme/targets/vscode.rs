@@ -22,7 +22,7 @@ pub const TARGET: Target = Target::concat(
     "bases/vscode.json",
     generate,
 )
-.persist(|colors, _| enable_theme_extensions(colors, "~/.config/Code/User"));
+.persist(|colors, _| enable_theme_extensions(colors));
 
 fn css_font_family(name: &str) -> String {
     format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'"))
@@ -40,7 +40,7 @@ fn terminal_font_family(name: &str) -> String {
     }
 }
 
-pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<String> {
+fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<String> {
     let font_size = font_metrics::json_font_size(state.mono_font_size_for(TARGET.name)?);
     let mut root = json!({
         "workbench.colorTheme": colors.app_themes.vscode.name,
@@ -62,19 +62,13 @@ pub fn generate(colors: &ColorScheme, state: &ThemeState) -> crate::Result<Strin
     Ok(serde_json::to_string_pretty(&root)?)
 }
 
-/// Re-enables the scheme's color and icon theme extensions in a VS Code-family
-/// editor whose user data lives in `user_dir`.
-pub fn enable_theme_extensions(colors: &ColorScheme, user_dir: &str) -> crate::Result<()> {
-    let extension_ids = colors.vscode_extension_ids();
-    let db_path = expand_user_path(&format!("{user_dir}/globalStorage/state.vscdb"))?;
-    enable_extensions_in_db(&db_path, &extension_ids, user_dir)
+/// Re-enables the scheme's color and icon theme extensions.
+fn enable_theme_extensions(colors: &ColorScheme) -> crate::Result<()> {
+    let db_path = expand_user_path("~/.config/Code/User/globalStorage/state.vscdb")?;
+    enable_extensions_in_db(&db_path, &colors.vscode_extension_ids())
 }
 
-fn enable_extensions_in_db(
-    db_path: &Path,
-    extension_ids: &[&str],
-    label: &str,
-) -> crate::Result<()> {
+fn enable_extensions_in_db(db_path: &Path, extension_ids: &[&str]) -> crate::Result<()> {
     if extension_ids.is_empty() || !db_path.is_file() {
         return Ok(());
     }
@@ -119,7 +113,7 @@ fn enable_extensions_in_db(
         ],
     )?;
     for extension_id in enabled {
-        eprintln!("  {label}: enabled extension {extension_id}");
+        eprintln!("  vscode: enabled extension {extension_id}");
     }
     Ok(())
 }
@@ -245,7 +239,7 @@ mod tests {
         {
             let db_path = seed_disabled_db(&dir, &format!("{index}.vscdb"), &disabled_before);
             let colors = load_repo_colors(scheme_name);
-            enable_extensions_in_db(&db_path, &colors.vscode_extension_ids(), "vscode")
+            enable_extensions_in_db(&db_path, &colors.vscode_extension_ids())
                 .expect("enable extensions succeeds");
             assert_eq!(read_disabled_ids(&db_path), expected_remaining);
         }
@@ -253,7 +247,6 @@ mod tests {
         enable_extensions_in_db(
             &dir.path().join("missing.vscdb"),
             &["catppuccin.catppuccin-vsc-icons"],
-            "vscode",
         )
         .expect("missing db is a no-op");
     }

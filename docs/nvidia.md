@@ -11,6 +11,8 @@
   sm_86. CUDA is unfree and built locally, and at the default nine
   architectures libnvshmem (a comfyui → torch dependency) OOMs the laptop. A
   non-sm_86 GPU means growing the pin or moving it into hosts.
+- The laptop runs `nvidia-powerd` (Dynamic Boost) only in the performance
+  profile: others report that it keeps the dGPU from powering off.
 - Desktop suspend workarounds stay until a real resume cycle passes
   (`TODO.md`).
 - The desktop can run gpu-unlock to lift GeForce's half-rate FP16/BF16/TF32

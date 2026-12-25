@@ -24,6 +24,17 @@ Open issues and pending validations. Delete entries when resolved.
       package power and battery draw against the old `e-core-only` (before
       56c2f99); if lavd loses clearly, that is the case for bringing it back.
       `power_samples` in `desktopctl.db` records both, tagged by profile.
+- [ ] SSD link power saving (`docs/laptop-power.md`): update the SN770's
+      firmware (731030WD here; from Windows, Western Digital's dashboard), then run
+      from the "SSD link power saving" GRUB entry for a week or two. Success is
+      C6 or deeper in `/sys/kernel/debug/pmc_core/package_cstate_show`, lower
+      idle draw in `power_samples`, and no freeze: then move
+      `pcie_aspm=force` to the default entry. Otherwise drop it. Either way the
+      specialisation goes.
+- [ ] Dynamic Boost (`docs/nvidia.md`): on battery with nothing on the dGPU,
+      `/sys/bus/pci/devices/0000:01:00.0/power/runtime_status` still reads
+      `suspended`. If it does on mains in the performance profile too, run
+      `nvidia-powerd` always and drop the follower's gate.
 - [ ] Desktop heater: toggle Heater mode from the Power pane and confirm
       Quickshell menus stay responsive while both miners run.
 - [ ] AirPods (`docs/airpods.md`), after a reboot with Bluetooth turned on

@@ -4,8 +4,14 @@
 
 - power-profiles-daemon's active profile is the only power switch; everything
   profile-dependent *follows* it (`scx_lavd --autopower`, the
-  `power-profile-follower` unit), so any client, restart or boot restore lands
-  in the same state.
+  `power-profile-follower` unit, desktopctl for Hyprland's blur and
+  animations), so any client, restart or boot restore lands in the same state.
+- The charger picks the profile: power-saver on battery, performance on mains.
+  Only a change of source does, so a profile picked by hand lasts until the
+  next plug, unplug or boot.
+- power-saver leaves the panel's refresh rate alone. The display pane would
+  save a temporary rate as the chosen one, and unless the panel switches
+  seamlessly (unknown) every plug and unplug would black it out for a second.
 - power-saver is the only efficiency mode; packing work onto E-cores is the
   scheduler's job, not CPU offlining.
 - power-saver caps sustained package power (PL1) instead of disabling turbo.
@@ -41,5 +47,18 @@ journal just stops. If a rebuild dies silently under load, check
 
 ### PCIe ASPM policy parameters are silently ignored
 The FADT declares ASPM unsupported, so `pcie_aspm.policy=` boots clean and
-does nothing (only the boot log says so). Overriding needs `pcie_aspm=force`,
-a riskier decision.
+does nothing (only the boot log says so). Overriding needs `pcie_aspm=force`.
+It reaches only the two SSD links behind Intel VMD, and is suspected, not
+proven, to be what keeps the package out of C6 and below. The root SSD (SN770)
+has reports elsewhere of dropping off the bus until a hard reboot, which leaves
+no log, so it is on trial in its own "SSD link power saving" GRUB entry
+(`TODO.md`).
+
+### Helium at 30 fps in power-saver is Chromium, not the compositor
+Its battery saver follows the portal's `power-saver-enabled` on its own.
+
+### powertop's auto-tune undoes declared settings
+`powerManagement.powertop` looks like free savings, but on every boot
+`--auto-tune` turns off `sched_autogroup`, turns Wi-Fi power saving back on
+against NetworkManager, and rewrites the dirty-page limits. What it was worth
+keeping for is declared in `hosts/laptop/system.nix` instead.

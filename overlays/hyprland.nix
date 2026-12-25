@@ -40,8 +40,11 @@ in
     inherit hyprland;
 
     portal = final.optimize.cc (
-      inputs.hyprland.packages.${system}.xdg-desktop-portal-hyprland.override {
+      (inputs.hyprland.packages.${system}.xdg-desktop-portal-hyprland.override {
         pipewire = final.optimized.pipewire;
+      }).overrideAttrs {
+        # Upstream keeps its debug info, which holds GCC in the closure.
+        dontStrip = false;
       }
     );
 

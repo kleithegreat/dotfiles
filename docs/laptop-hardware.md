@@ -11,11 +11,10 @@
 ## Quirks
 
 ### The laptop touchpad needs its I2C controller pinned out of runtime PM
-`powertop --auto-tune` puts 00:15.1, the I2C controller under the ELAN
-touchpad, into runtime PM, and the cursor stutters after idle. A udev rule
-covers probe; `powerManagement.powertop.postStart` covers boot. A separate
-unit ordered after `powertop` forms a cycle that systemd breaks by silently
-deleting the job, so the pin looks fine after a switch and is dead every boot.
+With 00:15.1, the I2C controller under the ELAN touchpad, in runtime PM, the
+cursor stutters after idle. A udev rule on `add` alone looks right and does
+nothing: `intel_lpss_pci_probe` ends by allowing runtime PM, undoing it. The
+rule must also match `bind`, which comes after the probe.
 
 ### fwupd will not enumerate the ELAN touchpad, and must not be made to
 04F3:311C is absent from fwupd's quirk DB and has no LVFS firmware. Forcing an

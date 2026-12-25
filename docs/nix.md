@@ -20,13 +20,13 @@
 - Every host runs the stock nixpkgs kernel. A custom boot-critical kernel
   (Clang/LTO/CachyOS, forced initrd lists) already caused an undebuggable
   no-journal boot failure; runtime policy goes in `kernelParams`, sysctls and
-  services. Only the laptop carries Kconfig trims: hardware it can never have,
-  never what could be plugged in. Each family is its own `kernelPatches`
+  services. Only the laptop carries Kconfig trims, and firmware trims to match:
+  hardware it can never have, never what could be plugged in. Each family is its own `kernelPatches`
   entry, so a bad boot bisects by dropping entries; they cost it every
   substitution.
 - An override for one consumer is scoped to that consumer, never top-level:
   shadowing a shared dependency in an overlay silently turns unrelated
-  nixpkgs consumers (such as whisper-cpp, ffmpeg-full, and kdenlive) into
+  nixpkgs consumers (such as whisper-cpp and ffmpeg-full) into
   local builds.
 - `pkgs.optimized.<name>` namespaces native builds and never shadows
   `pkgs.<name>`, so nothing that was not opted in loses cache hits. `zstd`,

@@ -3,6 +3,9 @@ if not okTheme or type(theme) ~= "table" then
     theme = {}
 end
 
+local okPower, power = pcall(require, "./power-runtime")
+local saver = okPower and type(power) == "table" and power.saver
+
 local okColors, colors = pcall(require, "./colors")
 
 local function boolOr(value, fallback)
@@ -34,14 +37,14 @@ hl.config({
         rounding = theme.rounding or 8,
 
         blur = {
-            enabled = boolOr(theme.blur_enabled, true),
+            enabled = not saver and boolOr(theme.blur_enabled, true),
             size = theme.blur_size or 8,
             passes = theme.blur_passes or 2,
         },
     },
 
     animations = {
-        enabled = boolOr(theme.animations_enabled, true),
+        enabled = not saver and boolOr(theme.animations_enabled, true),
     },
 
     dwindle = {
