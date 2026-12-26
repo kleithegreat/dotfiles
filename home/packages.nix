@@ -124,7 +124,11 @@
     haruna
     ffmpeg
     zoom-us
-    tor-browser
+    (tor-browser.overrideAttrs {
+      postInstall = /* bash */ ''
+        printf '%s\n' 'ExcludeNodes {us}' 'StrictNodes 1' >> "$out/share/tor-browser/TorBrowser/Tor/torrc-defaults"
+      '';
+    })
     fstl
     anki
     prismlauncher
