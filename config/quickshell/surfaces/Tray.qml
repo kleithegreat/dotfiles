@@ -8,7 +8,7 @@ Drawer {
 
     required property ShellState state
 
-    readonly property int cell: Metrics.rowHeight
+    readonly property int cell: Metrics.s8
 
     shown: state.isOpen("tray")
     panelWidth: icons.implicitWidth + Metrics.panelInset * 2
@@ -51,7 +51,7 @@ Drawer {
 
                 Ui.AppIcon {
                     anchors.centerIn: parent
-                    size: Metrics.icon
+                    size: Metrics.barIcon
                     iconName: String(entry.modelData.icon || "")
                     label: entry.modelData.title || entry.modelData.id || "?"
                 }

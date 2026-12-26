@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell.Hyprland
 import QtQuick.Layouts
 import qs
-import qs.ui as Ui
 import qs.services as Sys
 
 // The bar's contents; `Plate` draws the bar itself, as one shape with its drawers.
@@ -70,8 +69,9 @@ Item {
                 shell: bar.state
                 icon: Sys.Notifications.dnd ? "bell-off" : "bell"
                 badge: Sys.Notifications.historyCount > 0 && !Sys.Notifications.dnd
+                badgeColor: Sys.Notifications.hasCritical ? Theme.critical : Theme.accent
                 surface: "notifications"
-                hint: Sys.Notifications.dnd ? "Do Not Disturb" : Sys.Notifications.historyCount > 0 ? Sys.Notifications.historyCount + " notifications" : "Notifications"
+                hint: Sys.Notifications.dnd ? "Do Not Disturb" : Sys.Notifications.historyCount === 1 ? "1 notification" : Sys.Notifications.historyCount > 1 ? Sys.Notifications.historyCount + " notifications" : "Notifications"
                 tint: Sys.Notifications.dnd ? Theme.textQuaternary : hovered ? Theme.text : Theme.textSecondary
             }
 

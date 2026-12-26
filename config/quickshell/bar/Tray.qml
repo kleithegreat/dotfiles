@@ -10,14 +10,14 @@ BarItem {
     readonly property bool open: shell !== null && shell.isOpen("tray")
 
     visible: SystemTray.items.values.length > 0
-    contentWidth: Metrics.iconSm
+    contentWidth: Metrics.barIcon
     surface: "tray"
     hint: SystemTray.items.values.length + " tray items"
 
     Ui.Icon {
         anchors.centerIn: parent
         name: "chevron-left"
-        size: Metrics.iconSm
+        size: Metrics.barIcon
         color: root.open ? Theme.text : Theme.textTertiary
         rotation: root.open ? 90 : -90
 

@@ -9,6 +9,7 @@ BarItem {
     property string icon: ""
     property color tint: hovered ? Theme.text : Theme.textSecondary
     property bool badge: false
+    property color badgeColor: Theme.accent
 
     contentWidth: Metrics.barIcon
 
@@ -24,7 +25,7 @@ BarItem {
         width: 6
         height: 6
         radius: 3
-        color: Theme.accent
+        color: root.badgeColor
         visible: root.badge
         anchors.horizontalCenter: glyph.right
         anchors.verticalCenter: glyph.top

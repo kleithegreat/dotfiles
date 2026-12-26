@@ -17,7 +17,9 @@ Item {
         const themed = iconName.match(/^image:\/\/icon\/([^?]+)/);
         if (themed)
             return Quickshell.iconPath(decodeURIComponent(themed[1]), true) !== "" ? iconName : "";
-        if (iconName.indexOf("://") >= 0 || iconName.charAt(0) === "/")
+        if (iconName.charAt(0) === "/")
+            return "file://" + iconName;
+        if (iconName.indexOf("://") >= 0)
             return iconName;
         return Quickshell.iconPath(iconName, true);
     }
@@ -48,7 +50,7 @@ Item {
         Label {
             anchors.centerIn: parent
             text: root.label !== "" ? root.label.slice(0, 1).toUpperCase() : "?"
-            role: "callout"
+            font.pixelSize: Math.max(9, Math.round(root.size * 0.54))
             font.weight: Theme.weightSemi
             color: Theme.accent
         }
