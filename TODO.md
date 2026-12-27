@@ -63,3 +63,10 @@ Open issues and pending validations. Delete entries when resolved.
       `allow_untested` and station pin. Also check "Show in Files",
       photo thumbnails (desktopctl logs unrecognized formats), the Nautilus
       and Super+Shift+A share entry points, and sending text and links.
+
+## Waiting on nixpkgs
+
+- [ ] `overlays/nixpkgs-master.nix`: drop `anki` and `solaar` once
+      nixos-unstable has NixOS/nixpkgs#607184 and #607160; both only fix builds.
+- [ ] `pkgs/comfyui`: drop `cudaWheel` once nixpkgs' `torch-bin` and
+      `torchvision-bin` pass its Python metadata check themselves.

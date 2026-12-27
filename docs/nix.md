@@ -58,6 +58,12 @@ if a later eval built it, `nix flake lock --override-input nixpkgs
 github:NixOS/nixpkgs/<that rev>` keeps `nixos-unstable` in `flake.nix` and the
 next plain update moves past it.
 
+### A dirty `moneymachine` or `wallpapers` checkout voids the whole `nix flake update`
+Nix refuses to lock a dirty local input, and drops every other input's update
+with it, exiting 0 without a word. Update the others by name, and lock the
+local one to its last commit with `nix flake lock --override-input moneymachine
+"git+file:///home/kevin/repos/moneymachine?rev=<HEAD>"`.
+
 ### Laptop Kconfig parent trims need child-symbol unsets
 Disabling a parent (Nouveau, Hyper-V DRM, AMD SEV) orphans nixpkgs' mandatory
 children and the config builder fails with `unused option`. Pair each trim with

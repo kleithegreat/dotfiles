@@ -17,6 +17,9 @@ let
       src = old.src.override { inherit hash; };
     });
 
+  # The wheels' own version ends in `+cu<version>`, which nixpkgs' metadata check rejects.
+  cudaWheel = pkg: pkg.overridePythonAttrs { dontCheckPythonMetadata = true; };
+
   # Template bundles nixpkgs does not package.
   mediaAssets =
     pyFinal: number: version: hash:
@@ -47,7 +50,9 @@ let
     self = python;
     packageOverrides = pyFinal: pyPrev: {
       torch = pyFinal.torch-bin;
+      torch-bin = cudaWheel pyPrev.torch-bin;
       torchvision = pyFinal.torchvision-bin;
+      torchvision-bin = cudaWheel pyPrev.torchvision-bin;
       triton-bin = pyPrev.triton-bin.overridePythonAttrs (old: {
         dontStrip = false;
         stripDebugList = [ "${python.sitePackages}/triton/_C" ];
