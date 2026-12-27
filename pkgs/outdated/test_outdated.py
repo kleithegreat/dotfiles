@@ -228,6 +228,23 @@ class OutdatedTest(unittest.TestCase):
             ("unknown", "no upstream releases"),
         )
 
+    def test_unreachable_repology_is_probed_once_and_reported(self):
+        outdated.repology_outage.cache_clear()
+        self.addCleanup(outdated.repology_outage.cache_clear)
+        pkgs = [make_pkg(pname=name, attr=name, version="1.0", repo=None) for name in ("eza", "jq")]
+        report = outdated.Report(checked_count=2)
+        with (
+            patch.object(outdated, "fetch_github", return_value=({}, {})),
+            patch.object(outdated.socket, "create_connection", side_effect=TimeoutError("timed out")) as probe,
+            patch.object(outdated.urllib.request, "urlopen") as urlopen,
+        ):
+            outdated.check_packages(pkgs, dt.date(2026, 12, 24), report)
+
+        probe.assert_called_once()
+        urlopen.assert_not_called()
+        self.assertEqual({u.reason for u in report.nix_unchecked}, {"Repology unreachable: timed out"})
+        self.assertEqual(len(report.nix_unchecked), 2)
+
     def test_recent_nixpkgs_not_counted_as_current_and_keeps_exit_zero(self):
         codex = make_pkg(pname="codex", attr="codex", version="0.177.4", repo=("openai", "codex"))
         gh_data = {

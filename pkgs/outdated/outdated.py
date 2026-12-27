@@ -6,9 +6,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import datetime as dt
 import email.utils
+import functools
 import json
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -866,7 +868,19 @@ def check_last_modified(pkg: Package, today: dt.date) -> tuple[str, Finding | st
     return "current", None
 
 
+@functools.cache
+def repology_outage() -> str | None:
+    """Why Repology cannot be reached, asked once: a dead host costs every lookup its full timeout."""
+    try:
+        socket.create_connection(("repology.org", 443), timeout=5).close()
+    except OSError as exc:
+        return f"Repology unreachable: {exc}"
+    return None
+
+
 def repology_lookup(attr: str, version: str, last_req: list[float]) -> tuple[str, str | None]:
+    if outage := repology_outage():
+        return "error", outage
     for name in (attr, f"kdePackages.{attr}"):
         wait = 1.1 - (time.monotonic() - last_req[0])
         if wait > 0:
