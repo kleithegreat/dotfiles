@@ -18,6 +18,7 @@ let
     "spotify"
     "srbminer"
     "unrar"
+    "vibe-desktop"
     "vscode"
     "zoom"
 

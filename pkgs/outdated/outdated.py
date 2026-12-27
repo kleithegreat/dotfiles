@@ -6,11 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import datetime as dt
 import email.utils
-import functools
 import json
 import pathlib
 import re
-import socket
 import subprocess
 import sys
 import time
@@ -846,6 +844,21 @@ def check_github_package(
     return "behind", Finding(pkg.pname, pkg.version, newest, attr=pkg.attr, days=late, note=label)
 
 
+def check_electron_feed(pkg: Package, feed: str) -> tuple[str, Finding | str | None]:
+    """An electron-builder app publishes its newest version as `version:` in latest-linux.yml."""
+    try:
+        req = urllib.request.Request(feed, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            newest = re.search(r"^version: *['\"]?([^'\"\s]+)", resp.read().decode(), re.M)
+    except Exception as exc:
+        return "error", str(exc)
+    if not newest:
+        return "error", "no version in the update feed"
+    if version_key(newest[1]) > version_key(pkg.version):
+        return "behind", Finding(pkg.pname, pkg.version, newest[1], attr=pkg.attr)
+    return "current", None
+
+
 def check_last_modified(pkg: Package, today: dt.date) -> tuple[str, Finding | str | None]:
     assert pkg.src_url is not None
     try:
@@ -868,19 +881,8 @@ def check_last_modified(pkg: Package, today: dt.date) -> tuple[str, Finding | st
     return "current", None
 
 
-@functools.cache
-def repology_outage() -> str | None:
-    """Why Repology cannot be reached, asked once: a dead host costs every lookup its full timeout."""
-    try:
-        socket.create_connection(("repology.org", 443), timeout=5).close()
-    except OSError as exc:
-        return f"Repology unreachable: {exc}"
-    return None
-
-
 def repology_lookup(attr: str, version: str, last_req: list[float]) -> tuple[str, str | None]:
-    if outage := repology_outage():
-        return "error", outage
+    """Raises URLError when Repology cannot be reached at all."""
     for name in (attr, f"kdePackages.{attr}"):
         wait = 1.1 - (time.monotonic() - last_req[0])
         if wait > 0:
@@ -894,12 +896,14 @@ def repology_lookup(attr: str, version: str, last_req: list[float]) -> tuple[str
             headers={"User-Agent": USER_AGENT},
         )
         try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 rows = json.load(resp)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 continue
             return "error", f"Repology HTTP {exc.code}"
+        except urllib.error.URLError:
+            raise
         except Exception as exc:
             return "error", f"Repology error: {exc}"
         status, detail = repology_check(rows, name, version)
@@ -975,6 +979,7 @@ def check_packages(active: list[Package], today: dt.date, report: Report) -> Non
 
     gh_data, gh_errs = fetch_github({repo: sorted(qs) for repo, qs in repo_queries.items()})
     last_repology = [0.0]
+    repology_outage = None
 
     for pkg in active:
         if pkg.repo and pkg.repo in gh_data:
@@ -996,14 +1001,10 @@ def check_packages(active: list[Package], today: dt.date, report: Report) -> Non
                 target.append(Unchecked(pkg.pname, pkg.version, str(payload)))
                 continue
 
-        if (
-            pkg.owned
-            and not pkg.repo
-            and ISO_DATE.match(pkg.version)
-            and pkg.src_url
-            and pkg.src_url.startswith(("http://", "https://"))
-        ):
-            status, payload = check_last_modified(pkg, today)
+        feed = next((url for url in pkg.urls if url.endswith("/latest-linux.yml")), None)
+        dated = ISO_DATE.match(pkg.version) and pkg.src_url and pkg.src_url.startswith(("http://", "https://"))
+        if pkg.owned and not pkg.repo and (feed or dated):
+            status, payload = check_electron_feed(pkg, feed) if feed else check_last_modified(pkg, today)
             if status == "current":
                 report.current_count += 1
             elif status == "behind":
@@ -1014,7 +1015,14 @@ def check_packages(active: list[Package], today: dt.date, report: Report) -> Non
             continue
 
         if not pkg.owned:
-            status, detail = repology_lookup(pkg.attr, pkg.version, last_repology)
+            # A dead host costs a lookup its full timeout, so the first one speaks for the rest.
+            if not repology_outage:
+                try:
+                    status, detail = repology_lookup(pkg.attr, pkg.version, last_repology)
+                except urllib.error.URLError as exc:
+                    repology_outage = f"Repology unreachable: {exc.reason}"
+            if repology_outage:
+                status, detail = "error", repology_outage
             if status == "current":
                 report.current_count += 1
             elif status == "behind":

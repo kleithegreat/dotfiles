@@ -163,6 +163,7 @@
     codex
     antigravity-cli
     mistral-vibe
+    vibe-desktop
     t3code
   ] ++ (with kdePackages; [
     dolphin

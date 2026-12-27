@@ -228,22 +228,36 @@ class OutdatedTest(unittest.TestCase):
             ("unknown", "no upstream releases"),
         )
 
-    def test_unreachable_repology_is_probed_once_and_reported(self):
-        outdated.repology_outage.cache_clear()
-        self.addCleanup(outdated.repology_outage.cache_clear)
-        pkgs = [make_pkg(pname=name, attr=name, version="1.0", repo=None) for name in ("eza", "jq")]
-        report = outdated.Report(checked_count=2)
+    def test_electron_update_feed_gives_the_newest_version(self):
+        feed = "https://example.com/latest-linux.yml"
+        for have, behind in (("1.9.0", ["1.14.0"]), ("1.14.0", [])):
+            pkg = make_pkg(version=have, owned=True, repo=None, urls=(feed,))
+            report = outdated.Report(checked_count=1)
+            with (
+                patch.object(outdated, "fetch_github", return_value=({}, {})),
+                patch.object(outdated.urllib.request, "urlopen") as urlopen,
+            ):
+                urlopen.return_value.__enter__.return_value.read.return_value = b"version: 1.14.0\nfiles: []\n"
+                outdated.check_packages([pkg], dt.date(2026, 12, 24), report)
+            self.assertEqual([r.new for r in report.repo_behind], behind)
+            self.assertEqual(report.repo_unchecked, [])
+
+    def test_repology_going_down_mid_run_stops_the_lookups(self):
+        pkgs = [make_pkg(pname=name, attr=name, version="1.0", repo=None) for name in ("eza", "jq", "tree")]
+        report = outdated.Report(checked_count=3)
+        down = outdated.urllib.error.URLError("timed out")
         with (
             patch.object(outdated, "fetch_github", return_value=({}, {})),
-            patch.object(outdated.socket, "create_connection", side_effect=TimeoutError("timed out")) as probe,
-            patch.object(outdated.urllib.request, "urlopen") as urlopen,
+            patch.object(outdated, "repology_lookup", side_effect=[("current", None), down]) as lookup,
         ):
             outdated.check_packages(pkgs, dt.date(2026, 12, 24), report)
 
-        probe.assert_called_once()
-        urlopen.assert_not_called()
-        self.assertEqual({u.reason for u in report.nix_unchecked}, {"Repology unreachable: timed out"})
-        self.assertEqual(len(report.nix_unchecked), 2)
+        self.assertEqual(lookup.call_count, 2)
+        self.assertEqual(report.current_count, 1)
+        self.assertEqual(
+            [(u.name, u.reason) for u in report.nix_unchecked],
+            [("jq", "Repology unreachable: timed out"), ("tree", "Repology unreachable: timed out")],
+        )
 
     def test_recent_nixpkgs_not_counted_as_current_and_keeps_exit_zero(self):
         codex = make_pkg(pname="codex", attr="codex", version="0.177.4", repo=("openai", "codex"))

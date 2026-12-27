@@ -74,6 +74,7 @@ in
   tx-02 = final.callPackage ../pkgs/tx-02 { };
   union-style = final.callPackage ../pkgs/union-style { };
   inherit (inputs) wallpapers;
+  vibe-desktop = final.callPackage ../pkgs/vibe-desktop { };
   zsh-share-only = final.runCommand "zsh-share-only" { } /* bash */ ''
     mkdir --parents "$out/share"
     ln --symbolic ${final.zsh}/share/zsh "$out/share/zsh"
