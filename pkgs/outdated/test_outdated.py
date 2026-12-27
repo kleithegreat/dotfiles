@@ -228,20 +228,6 @@ class OutdatedTest(unittest.TestCase):
             ("unknown", "no upstream releases"),
         )
 
-    def test_electron_update_feed_gives_the_newest_version(self):
-        feed = "https://example.com/latest-linux.yml"
-        for have, behind in (("1.9.0", ["1.14.0"]), ("1.14.0", [])):
-            pkg = make_pkg(version=have, owned=True, repo=None, urls=(feed,))
-            report = outdated.Report(checked_count=1)
-            with (
-                patch.object(outdated, "fetch_github", return_value=({}, {})),
-                patch.object(outdated.urllib.request, "urlopen") as urlopen,
-            ):
-                urlopen.return_value.__enter__.return_value.read.return_value = b"version: 1.14.0\nfiles: []\n"
-                outdated.check_packages([pkg], dt.date(2026, 12, 24), report)
-            self.assertEqual([r.new for r in report.repo_behind], behind)
-            self.assertEqual(report.repo_unchecked, [])
-
     def test_repology_going_down_mid_run_stops_the_lookups(self):
         pkgs = [make_pkg(pname=name, attr=name, version="1.0", repo=None) for name in ("eza", "jq", "tree")]
         report = outdated.Report(checked_count=3)

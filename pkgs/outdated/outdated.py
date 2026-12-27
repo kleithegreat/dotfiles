@@ -844,21 +844,6 @@ def check_github_package(
     return "behind", Finding(pkg.pname, pkg.version, newest, attr=pkg.attr, days=late, note=label)
 
 
-def check_electron_feed(pkg: Package, feed: str) -> tuple[str, Finding | str | None]:
-    """An electron-builder app publishes its newest version as `version:` in latest-linux.yml."""
-    try:
-        req = urllib.request.Request(feed, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            newest = re.search(r"^version: *['\"]?([^'\"\s]+)", resp.read().decode(), re.M)
-    except Exception as exc:
-        return "error", str(exc)
-    if not newest:
-        return "error", "no version in the update feed"
-    if version_key(newest[1]) > version_key(pkg.version):
-        return "behind", Finding(pkg.pname, pkg.version, newest[1], attr=pkg.attr)
-    return "current", None
-
-
 def check_last_modified(pkg: Package, today: dt.date) -> tuple[str, Finding | str | None]:
     assert pkg.src_url is not None
     try:
@@ -1001,10 +986,14 @@ def check_packages(active: list[Package], today: dt.date, report: Report) -> Non
                 target.append(Unchecked(pkg.pname, pkg.version, str(payload)))
                 continue
 
-        feed = next((url for url in pkg.urls if url.endswith("/latest-linux.yml")), None)
-        dated = ISO_DATE.match(pkg.version) and pkg.src_url and pkg.src_url.startswith(("http://", "https://"))
-        if pkg.owned and not pkg.repo and (feed or dated):
-            status, payload = check_electron_feed(pkg, feed) if feed else check_last_modified(pkg, today)
+        if (
+            pkg.owned
+            and not pkg.repo
+            and ISO_DATE.match(pkg.version)
+            and pkg.src_url
+            and pkg.src_url.startswith(("http://", "https://"))
+        ):
+            status, payload = check_last_modified(pkg, today)
             if status == "current":
                 report.current_count += 1
             elif status == "behind":
