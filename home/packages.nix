@@ -162,6 +162,7 @@
     claude-code
     codex
     antigravity-cli
+    mistral-vibe
     t3code
   ] ++ (with kdePackages; [
     dolphin
