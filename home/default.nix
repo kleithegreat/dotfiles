@@ -21,10 +21,8 @@ in
     ./desktopctl.nix
     ./shell.nix
     ./gtk.nix
-    ./magnitude.nix
     ./neovim.nix
     ./packages.nix
-    ./pi.nix
     ./xdg.nix
   ];
 

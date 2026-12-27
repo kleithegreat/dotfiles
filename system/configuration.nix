@@ -12,7 +12,6 @@ let
     "dd-cli"
     "discord"
     "discord-unwrapped"
-    "magnitude"
     "obsidian"
     "slack"
     "spotify"

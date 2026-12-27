@@ -36,8 +36,6 @@ in
   linux-devmgmt = final.callPackage ../pkgs/linux-devmgmt { };
   linux-enable-ir-emitter = withPlainOpencv prev.linux-enable-ir-emitter;
   mactahoe-icon-theme = final.callPackage ../pkgs/mactahoe-icon-theme { };
-  magnitude = final.callPackage ../pkgs/magnitude { };
-  magnitude-tray = final.callPackage ../pkgs/magnitude-tray { };
   kdePackages = prev.kdePackages.overrideScope (kfinal: kprev: {
     union = kprev.union.overrideAttrs (old: {
       patches = (old.patches or [ ]) ++ [
@@ -51,7 +49,6 @@ in
   nerd-font-patched = final.callPackage ../pkgs/nerd-font-patched { };
   neuwaita = final.callPackage ../pkgs/neuwaita { };
   outdated = final.callPackage ../pkgs/outdated { };
-  pi-subagents = final.callPackage ../pkgs/pi-subagents { };
   # Windows opened while the shell starts keep their workspace (docs/quickshell.md).
   quickshell = prev.quickshell.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ../patches/quickshell/hyprland-snapshot-never-deletes-workspaces.patch ];
