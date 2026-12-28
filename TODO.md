@@ -5,12 +5,11 @@ Open issues and pending validations. Delete entries when resolved.
 ## Pending validation (needs real hardware / live session)
 
 - [ ] Desktop suspend/resume (`docs/nvidia.md`): validate the
-      post-overlay-removal resume stack and, from the "GPU unlock" boot
-      entry (new, so it needs a switch first), confirm `gpu_unlock` logs
-      `unlocked` at boot and `unlocked again after resume` with BF16
-      throughput holding (~113 TFLOPS; resume runs through systemd's
-      `nvidia-resume` path, not the kernel notifier). Until a real cycle
-      passes, keep `kernelSuspendNotifier = false`, the `/var/tmp` VRAM path,
+      post-overlay-removal resume stack and, after a switch and reboot,
+      confirm `gpu_unlock` logs `unlocked` at boot and `unlocked again
+      after resume` with BF16 throughput holding (~113 TFLOPS; resume runs
+      through systemd's `nvidia-resume` path, not the kernel notifier). Until
+      a real cycle passes, keep `kernelSuspendNotifier = false`, the `/var/tmp` VRAM path,
       and the sleep-freeze workaround.
 - [ ] Displays subsystem, multi-monitor half (needs an external display
       attached): plug and unplug one and confirm the wallpaper lands on it,

@@ -76,11 +76,7 @@ in
   # ── Tensor unlock ─────────────────────────────────────────────
   boot.extraModulePackages = [ config.boot.kernelPackages.gpu-unlock ];
   hardware.firmware = [ config.boot.kernelPackages.gpu-unlock.firmware ];
-  # Only the opt-in lives here; the firmware must stay in the default system (docs/nvidia.md).
-  specialisation.gpu-unlock.configuration = {
-    boot.loader.grub.configurationName = "GPU unlock";
-    boot.kernelParams = [ "gpu_unlock.targets=all" ];
-  };
+  boot.kernelParams = [ "gpu_unlock.targets=all" ];
 
   # Freezing user sessions on suspend black-screens resume (nixpkgs #371058).
   systemd.services.systemd-suspend.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS = "false";
