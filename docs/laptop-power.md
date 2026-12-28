@@ -48,11 +48,13 @@ journal just stops. If a rebuild dies silently under load, check
 ### PCIe ASPM policy parameters are silently ignored
 The FADT declares ASPM unsupported, so `pcie_aspm.policy=` boots clean and
 does nothing (only the boot log says so). Overriding needs `pcie_aspm=force`.
-It reaches only the two SSD links behind Intel VMD, and is suspected, not
-proven, to be what keeps the package out of C6 and below. The root SSD (SN770)
-has reports elsewhere of dropping off the bus until a hard reboot, which leaves
-no log, so it is on trial in its own "SSD link power saving" GRUB entry
-(`TODO.md`).
+It reaches only the two SSD links behind Intel VMD. The package first got past
+C3 on the boot that added it, but nothing else about that boot was held equal.
+
+### A freeze that logs nothing may be the root SSD dropping off the bus
+The SN770 has reports elsewhere of vanishing until a hard reboot, and the
+journal vanishes with it. Boot with `pcie_aspm=off` (`e` in GRUB) before
+blaming anything else.
 
 ### Helium at 30 fps in power-saver is Chromium, not the compositor
 Its battery saver follows the portal's `power-saver-enabled` on its own.

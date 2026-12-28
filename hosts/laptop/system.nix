@@ -193,11 +193,8 @@ in
     "vm.dirty_writeback_centisecs" = 1500;
   };
 
-  # On trial (TODO.md): the root SSD's model has reports of dropping off the bus; see docs/laptop-power.md.
-  specialisation.ssd-link-power.configuration = {
-    boot.loader.grub.configurationName = "SSD link power saving";
-    boot.kernelParams = [ "pcie_aspm=force" ];
-  };
+  # Lets the SSD links sleep; if the root SSD ever drops off the bus, see docs/laptop-power.md.
+  boot.kernelParams = [ "pcie_aspm=force" ];
 
   # ── Power profiles ──────────────────────────────────────────
   # Everything here follows power-profiles-daemon; see docs/laptop-power.md.
