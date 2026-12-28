@@ -26,7 +26,7 @@
   services.openssh = {
     enable = lib.mkDefault true;
     settings = {
-      PasswordAuthentication = false;
+      PasswordAuthentication = true;
       KbdInteractiveAuthentication = false;
       StreamLocalBindUnlink = true;
       AcceptEnv = [ "COLORTERM" "DESKTOPCTL_SCHEME" ];
