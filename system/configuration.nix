@@ -91,7 +91,7 @@ in
     |> lib.strings.concatLines
     |> pkgs.writeText "nixos.conf"
   );
-  boot.loader.timeout = 2;
+  boot.loader.timeout = 5;
   boot.loader.grub = {
     enable = true;
     efiSupport = true;
