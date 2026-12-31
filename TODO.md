@@ -58,7 +58,5 @@ Open issues and pending validations. Delete entries when resolved.
 
 ## Waiting on nixpkgs
 
-- [ ] `overlays/nixpkgs-master.nix`: drop `anki` and `solaar` once
-      nixos-unstable has NixOS/nixpkgs#607184 and #607160; both only fix builds.
 - [ ] `pkgs/comfyui`: drop `cudaWheel` once nixpkgs' `torch-bin` and
       `torchvision-bin` pass its Python metadata check themselves.

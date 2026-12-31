@@ -8,11 +8,11 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "srbminer";
-  version = "4.0.0";
+  version = "4.0.1";
 
   src = fetchurl {
     url = "https://github.com/doktor83/SRBMiner-Multi/releases/download/${finalAttrs.version}/SRBMiner-Multi-${lib.strings.replaceStrings [ "." ] [ "-" ] finalAttrs.version}-Linux.tar.gz";
-    hash = "sha256-2KQAMSIIL0K8ciTpNQ9ePALkK0GoQUuw/JhhA2VosUI=";
+    hash = "sha256-O65QqOErMiwEgaOZ8hfBS5ZnLM61f60ghuhx58wTmCI=";
   };
 
   nativeBuildInputs = [ makeWrapper ];
